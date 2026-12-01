@@ -1,0 +1,154 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# okm-web — jalankan WebUI untuk Origami Kernel Manager di Termux.
+#
+#   okm-web               jalankan server di 127.0.0.1:8686 lalu buka browser
+#   okm-web --port 9000   pakai port lain
+#   okm-web --lan         bisa diakses dari perangkat lain di jaringan yang sama
+#   okm-web --no-open     jangan buka browser otomatis
+#   okm-web apply         terapkan pengaturan tersimpan OKM lalu keluar (untuk Termux:Boot)
+#   okm-web token         tampilkan URL + token
+#   okm-web help
+
+[ -z "$PREFIX" ] && PREFIX="/data/data/com.termux/files/usr"
+TERMUX_HOME="${PREFIX%/usr}/home"
+
+# Lokasi file aplikasi: di samping script ini (mode repo) atau di $PREFIX/share/okm-webui.
+SELF="$(readlink -f "$0" 2>/dev/null || echo "$0")"
+APP_DIR="$(dirname "$SELF")"
+[ -f "$APP_DIR/server.py" ] || APP_DIR="$PREFIX/share/okm-webui"
+
+PORT=8686
+HOST=127.0.0.1
+OPEN=1
+VERBOSE=""
+CMD=serve
+
+usage() { sed -n '2,11p' "$SELF" | sed 's/^# \{0,1\}//'; }
+
+while [ $# -gt 0 ]; do
+	case $1 in
+	--port | -p)
+		PORT=$2
+		shift
+		;;
+	--lan) HOST=0.0.0.0 ;;
+	--no-open) OPEN=0 ;;
+	-v | --verbose) VERBOSE=-v ;;
+	apply | token) CMD=$1 ;;
+	help | -h | --help)
+		usage
+		exit 0
+		;;
+	*)
+		echo "okm-web: argumen tidak dikenal: $1" >&2
+		usage
+		exit 1
+		;;
+	esac
+	shift
+done
+
+[[ $PORT =~ ^[0-9]+$ ]] || {
+	echo "[-] Port harus angka" >&2
+	exit 1
+}
+
+# --- cek instalasi ---
+if [ ! -f "$PREFIX/share/origami-kernel/init_run.sh" ]; then
+	echo "[-] Origami Kernel Manager belum terpasang." >&2
+	echo "    Pasang dulu: https://github.com/Rem01Gaming/origami_kernel_manager/releases" >&2
+	exit 1
+fi
+for dep in python3 sqlite3; do
+	if ! command -v $dep >/dev/null 2>&1; then
+		echo "[-] '$dep' tidak ada. Jalankan: pkg install python sqlite" >&2
+		exit 127
+	fi
+done
+[ -f "$APP_DIR/server.py" ] || {
+	echo "[-] File WebUI tidak ditemukan di $APP_DIR" >&2
+	exit 1
+}
+
+# --- database OKM: pakai yang sudah ada, kalau belum ada buat di home Termux ---
+if [ -z "$OKM_DB" ]; then
+	for c in "$HOME/.okm/okm.db" "$TERMUX_HOME/.okm/okm.db" "$TERMUX_HOME/.suroot/.okm/okm.db"; do
+		if [ -f "$c" ]; then
+			OKM_DB="$c"
+			break
+		fi
+	done
+	: "${OKM_DB:=$TERMUX_HOME/.okm/okm.db}"
+fi
+export OKM_DB
+
+# --- naik ke root (OKM wajib root) ---
+if [ "$(id -u)" -ne 0 ]; then
+	SU="$(command -v su 2>/dev/null)"
+	for c in /system/bin/su /system/xbin/su /sbin/su /debug_ramdisk/su; do
+		[ -n "$SU" ] && break
+		[ -x "$c" ] && SU="$c"
+	done
+	if [ -z "$SU" ]; then
+		echo "[-] Akses root tidak ditemukan. OKM butuh perangkat yang sudah di-root." >&2
+		exit 1
+	fi
+	args=""
+	[ "$CMD" != serve ] && args="$CMD"
+	args="$args --port $PORT"
+	[ "$HOST" != 127.0.0.1 ] && args="$args --lan"
+	[ $OPEN -eq 0 ] && args="$args --no-open"
+	[ -n "$VERBOSE" ] && args="$args -v"
+	exec "$SU" -c "$PREFIX/bin/env PATH='$PATH:/system/bin:/system/xbin' PREFIX='$PREFIX' HOME='$HOME' \
+TMPDIR='${TMPDIR:-$PREFIX/tmp}' LANG='${LANG:-en_US.UTF-8}' OKM_DB='$OKM_DB' '$PREFIX/bin/bash' '$SELF' $args"
+fi
+
+export PATH="$PATH:/system/bin:/system/xbin"
+export TMPDIR="${TMPDIR:-$PREFIX/tmp}"
+TOKEN_FILE="$(dirname "$OKM_DB")/webui_token"
+mkdir -p "$(dirname "$OKM_DB")"
+
+case $CMD in
+apply)
+	BR="$APP_DIR/bridge.sh"
+	info="$(bash "$BR" detect 2>/dev/null)" || {
+		echo "[-] Deteksi hardware gagal" >&2
+		exit 1
+	}
+	enabled=$(echo "$info" | grep '^execstoredcmd=' | cut -d= -f2)
+	if [ "$enabled" != 1 ]; then
+		echo "[-] Fitur 'Apply previous settings' OKM sedang mati. Aktifkan dari tab Tersimpan di WebUI."
+		exit 0
+	fi
+	bash "$BR" boot apply && echo "[+] Pengaturan tersimpan OKM diterapkan."
+	exit $?
+	;;
+token)
+	if [ -f "$TOKEN_FILE" ]; then
+		echo "http://127.0.0.1:$PORT/#t=$(cat "$TOKEN_FILE")"
+	else
+		echo "[-] Token belum dibuat. Jalankan okm-web sekali dulu."
+	fi
+	exit 0
+	;;
+esac
+
+URL_FILE="$TMPDIR/okm-webui/url"
+mkdir -p "$TMPDIR/okm-webui"
+rm -f "$URL_FILE"
+
+if [ $OPEN -eq 1 ]; then
+	(
+		for _ in $(seq 1 150); do
+			if [ -s "$URL_FILE" ]; then
+				/system/bin/am start -a android.intent.action.VIEW -d "$(cat "$URL_FILE")" >/dev/null 2>&1 ||
+					termux-open-url "$(cat "$URL_FILE")" >/dev/null 2>&1
+				break
+			fi
+			sleep 0.2
+		done
+	) &
+fi
+
+exec python3 "$APP_DIR/server.py" --host "$HOST" --port "$PORT" \
+	--token-file "$TOKEN_FILE" --url-file "$URL_FILE" $VERBOSE
