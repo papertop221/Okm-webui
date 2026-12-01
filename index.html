@@ -21,6 +21,7 @@
   --fold: 18px;
   --cond: "Roboto Condensed", "sans-serif-condensed", "Arial Narrow", sans-serif;
   --body: Roboto, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "Roboto Mono", "Droid Sans Mono", ui-monospace, monospace;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -31,26 +32,20 @@ body {
   padding-bottom: calc(76px + env(safe-area-inset-bottom));
 }
 a { color: var(--washi); }
-button, select, input { font: inherit; color: inherit; }
+button, input { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--washi); outline-offset: 2px; }
 
 /* ---------- header ---------- */
 .top {
   display: flex; align-items: center; gap: 12px;
-  padding: calc(14px + env(safe-area-inset-top)) 16px 10px;
+  padding: calc(14px + env(safe-area-inset-top)) 16px 6px;
   max-width: 760px; margin: 0 auto;
 }
 .top svg { flex: none; }
-.top h1 { font: 700 21px/1.15 var(--cond); margin: 0; letter-spacing: .2px; }
+.top h1 { font: 700 21px/1.15 var(--cond); margin: 0; }
 .top p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
 .top .grow { flex: 1; min-width: 0; }
 .top .grow > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.iconbtn {
-  width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--crease);
-  background: transparent; display: grid; place-items: center; cursor: pointer;
-}
-.iconbtn.spin svg { animation: spin .8s linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
 
 main { max-width: 760px; margin: 0 auto; padding: 0 12px; }
 .tab { display: none; }
@@ -67,136 +62,111 @@ main { max-width: 760px; margin: 0 auto; padding: 0 12px; }
   background: linear-gradient(to bottom left, transparent 50%, var(--crease) 50%);
 }
 .sheet.hero::after { background: linear-gradient(to bottom left, transparent 50%, var(--washi) 50%); }
-.sheet h2 { font: 700 17px/1.2 var(--cond); margin: 0 0 2px; padding-right: 20px; }
-.sheet .sub { color: var(--muted); font-size: 13px; margin: 0 0 8px; }
-.note { font-size: 13px; color: var(--muted); margin: 8px 0 0; }
-.note.warn { color: var(--shu); }
+.sheet h2 { font: 700 20px/1.2 var(--cond); margin: 0; padding-right: 20px; }
+.sub { color: var(--muted); font-size: 13px; margin: 2px 0 8px; }
 
-/* ---------- hero: core strips ---------- */
+/* ---------- OKM menu header ---------- */
+.navrow { display: flex; align-items: center; gap: 8px; margin: -4px 0 8px; padding-right: 14px; }
+.navrow .crumbs { flex: 1; min-width: 0; color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.iconbtn {
+  width: 38px; height: 38px; flex: none; border-radius: 50%; border: 1px solid var(--crease);
+  background: transparent; display: grid; place-items: center; cursor: pointer;
+}
+.iconbtn:disabled { opacity: .3; cursor: default; }
+.okinfo { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; }
+.okinfo li { display: flex; gap: 8px; font-size: 13.5px; line-height: 1.35; min-width: 0; }
+.okinfo .mk { flex: none; width: 14px; color: var(--washi); text-align: center; }
+.okinfo .k { color: var(--muted); }
+.okinfo .v { font-family: var(--cond); font-weight: 700; font-size: 14.5px; overflow-wrap: anywhere; }
+
+/* ---------- log (pesan OKM) ---------- */
+.log {
+  margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 12.5px/1.5 var(--mono); color: var(--ink);
+  max-height: 46vh; overflow: auto;
+}
+.log .err { color: var(--shu); }
+.log .ok { color: var(--sage); }
+
+/* ---------- prompt ---------- */
+.ptext { font: 700 16px/1.3 var(--cond); margin: 0 0 4px; }
+.desc { color: var(--muted); font-size: 13px; margin: 0 0 10px; }
+.filter {
+  width: 100%; background: var(--night); border: 1px solid var(--crease); border-radius: 6px;
+  padding: 9px 12px; margin: 4px 0 8px;
+}
+.opts { display: grid; gap: 6px; margin-top: 6px; }
+.opt {
+  display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; cursor: pointer;
+  background: var(--sheet-2); border: 1px solid transparent; border-radius: 6px; padding: 11px 14px; min-height: 46px;
+  overflow-wrap: anywhere;
+}
+.opt:hover { border-color: var(--crease); }
+.opt:active { border-color: var(--washi); }
+.opt.back { background: transparent; border-color: var(--crease); color: var(--muted); }
+.opt.exit { background: transparent; border-color: var(--crease); color: var(--shu); }
+.opt:disabled { opacity: .5; cursor: default; }
+.spacer { height: 1px; background: var(--crease); margin: 6px 0; }
+.none { color: var(--muted); margin: 6px 0 0; }
+
+.valrow { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
+.valrow input[type=number] {
+  flex: 1; min-width: 0; background: var(--night); border: 1px solid var(--crease); border-radius: 6px;
+  padding: 10px 12px; font: 700 20px var(--cond); text-align: center; font-variant-numeric: tabular-nums;
+}
+.step { width: 48px; height: 48px; border-radius: 6px; border: 1px solid var(--crease); background: var(--sheet-2); font-size: 22px; cursor: pointer; }
+input[type=range] { width: 100%; accent-color: var(--washi); margin: 6px 0; }
+.meta { color: var(--muted); font-size: 12.5px; margin: 0; overflow-wrap: anywhere; }
+.field { padding: 10px 0; border-top: 1px solid var(--crease); }
+.field:first-of-type { border-top: 0; }
+.field .fh { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.field b { font-weight: 500; }
+.field input[type=number] {
+  width: 96px; background: var(--night); border: 1px solid var(--crease); border-radius: 6px; padding: 6px 8px;
+  font: 700 16px var(--cond); text-align: center;
+}
+.btn {
+  border: 1px solid var(--crease); background: var(--sheet-2); border-radius: 6px; color: var(--ink);
+  padding: 8px 16px; min-height: 42px; cursor: pointer; font-weight: 500;
+  display: inline-flex; align-items: center; text-decoration: none;
+}
+.btn.primary { background: var(--washi); color: var(--night); border-color: var(--washi); }
+.btn:disabled { opacity: .45; cursor: default; }
+.btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.busy { display: flex; align-items: center; gap: 10px; color: var(--muted); margin-bottom: 8px; }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--washi); animation: pulse 1s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .25; } }
+
+/* ---------- monitor ---------- */
 .cores { display: flex; gap: 6px; align-items: stretch; height: 168px; margin-top: 10px; }
 .cluster { display: flex; gap: 4px; flex: var(--n) 1 0; }
 .core { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .core .mhz { font: 700 15px/1 var(--cond); text-align: center; font-variant-numeric: tabular-nums; }
 .core .mhz small { display: block; font-weight: 400; font-size: 11px; color: var(--muted); margin-top: 2px; }
-.core .bar {
-  flex: 1; margin: 6px 0 4px; background: var(--sheet-2); border-radius: 2px; position: relative; overflow: hidden;
-}
-.core .fill {
-  position: absolute; left: 0; right: 0; bottom: 0; background: var(--washi);
-  transition: height .6s ease;
-}
+.core .bar { flex: 1; margin: 6px 0 4px; background: var(--sheet-2); border-radius: 2px; position: relative; overflow: hidden; }
+.core .fill { position: absolute; left: 0; right: 0; bottom: 0; background: var(--washi); transition: height .6s ease; }
 .core.off .bar { background: transparent; border: 1px dashed var(--crease); }
 .core.off .mhz { color: var(--muted); }
 .core .id { font-size: 11px; color: var(--muted); text-align: center; }
 .cluster-names { display: flex; gap: 6px; margin-top: 4px; }
-.cluster-names span {
-  flex: var(--n) 1 0; font-size: 12px; color: var(--muted); text-align: center;
-  border-top: 1px solid var(--crease); padding-top: 3px;
-}
-
-/* ---------- facts list ---------- */
-.facts { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; margin: 0; }
+.cluster-names span { flex: var(--n) 1 0; font-size: 12px; color: var(--muted); text-align: center; border-top: 1px solid var(--crease); padding-top: 3px; }
+.facts { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; margin: 6px 0 0; }
 .facts div { padding: 8px 0; border-bottom: 1px solid var(--crease); min-width: 0; }
 .facts dt { font-size: 12px; color: var(--muted); }
 .facts dd { margin: 0; font: 700 20px/1.2 var(--cond); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .facts dd small { font: 400 13px var(--body); color: var(--muted); }
-.facts.text dd { font: 500 14px/1.35 var(--body); }
 
-/* ---------- controls ---------- */
-.row {
-  display: flex; align-items: center; gap: 12px; padding: 10px 0;
-  border-top: 1px solid var(--crease);
-}
-.sheet h2 + .sub + .row, .sheet h2 + .row { border-top: 0; }
-.row .lbl { flex: 1; min-width: 0; }
-.row .lbl b { display: block; font-weight: 500; }
-.row .lbl small { display: block; color: var(--muted); font-size: 12.5px; line-height: 1.35; }
-.row .lbl small.warn { color: var(--shu); }
-select, input[type=number] {
-  background: var(--night); border: 1px solid var(--crease); border-radius: 6px;
-  padding: 8px 10px; min-height: 40px; max-width: 52vw;
-}
-select { padding-right: 28px; appearance: none;
-  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
-  background-position: calc(100% - 15px) 52%, calc(100% - 10px) 52%; background-size: 5px 5px; background-repeat: no-repeat;
-}
-input[type=number] { width: 104px; font-variant-numeric: tabular-nums; }
-.num { display: flex; gap: 6px; align-items: center; }
-.numrow { flex-wrap: wrap; row-gap: 8px; }
-.numrow .lbl, .numrow .num { flex: 1 1 100%; }
-.numrow .range { margin-right: auto; color: var(--muted); font-size: 12.5px; }
-@media (min-width: 640px) { .numrow { flex-wrap: nowrap; } .numrow .lbl { flex: 1 1 0; } .numrow .num { flex: none; } .numrow .range { margin-right: 6px; } }
-.btn {
-  border: 1px solid var(--crease); background: var(--sheet-2); border-radius: 6px;
-  padding: 8px 14px; min-height: 40px; cursor: pointer; font-weight: 500;
-  display: inline-flex; align-items: center; text-decoration: none; color: var(--ink);
-}
-.btn.primary { background: var(--washi); color: var(--night); border-color: var(--washi); }
-.btn.danger { color: var(--shu); }
-.btn:disabled, select:disabled { opacity: .45; cursor: default; }
-.btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-
-.switch { position: relative; width: 50px; height: 30px; flex: none; }
-.switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; z-index: 1; }
-.switch span {
-  position: absolute; inset: 0; border-radius: 15px; background: var(--night); border: 1px solid var(--crease);
-  transition: background .2s;
-}
-.switch span::after {
-  content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%;
-  background: var(--muted); transition: transform .2s, background .2s;
-}
-.switch input:checked + span { background: var(--washi); border-color: var(--washi); }
-.switch input:checked + span::after { transform: translateX(20px); background: var(--night); }
-.switch input:focus-visible + span { outline: 2px solid var(--washi); outline-offset: 2px; }
-.switch input:disabled + span { opacity: .45; }
-
-.chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); gap: 8px; margin-top: 8px; }
-.chip {
-  border: 1px solid var(--crease); background: transparent; border-radius: 6px; padding: 8px 4px;
-  cursor: pointer; text-align: center; line-height: 1.2;
-}
-.chip b { display: block; font: 700 15px var(--cond); }
-.chip small { color: var(--muted); font-size: 12px; }
-.chip.on { background: var(--sheet-2); border-color: var(--washi); }
-.chip.on small { color: var(--sage); }
-.chip:disabled { cursor: default; opacity: .7; }
-
-/* saved list */
-.saved { list-style: none; margin: 8px 0 0; padding: 0; }
-.saved li { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-top: 1px solid var(--crease); }
-.saved li div { flex: 1; min-width: 0; }
-.saved b { display: block; font-weight: 500; overflow-wrap: anywhere; }
-.saved code { display: block; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-.tag { color: var(--shu); font-size: 12px; }
-.empty { color: var(--muted); padding: 10px 0 2px; margin: 0; }
-
-/* banner */
-.banner {
-  max-width: 736px; margin: 4px auto 0; padding: 12px 14px; border-radius: 3px;
-  background: var(--washi); color: var(--night);
-}
-.banner p { margin: 0 0 8px; }
-.banner .btn { background: var(--night); color: var(--ink); border-color: var(--night); }
-.banner .btn.ghost { background: transparent; color: var(--night); border-color: rgba(25,33,59,.35); }
-.banner:empty { display: none; }
-
-/* bottom nav */
+/* ---------- chrome ---------- */
 nav.tabs {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 5;
   display: flex; justify-content: center; background: var(--night); border-top: 1px solid var(--crease);
   padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
 }
 nav.tabs button {
-  flex: 1; max-width: 120px; background: none; border: 0; padding: 8px 2px; border-radius: 6px;
-  color: var(--muted); font-size: 13px; cursor: pointer; position: relative;
+  flex: 1; max-width: 200px; background: none; border: 0; padding: 8px 2px; border-radius: 6px;
+  color: var(--muted); font-size: 14px; cursor: pointer; position: relative;
 }
 nav.tabs button[aria-selected=true] { color: var(--washi); font-weight: 700; }
-nav.tabs button[aria-selected=true]::before {
-  content: ""; position: absolute; top: -7px; left: 30%; right: 30%; height: 2px; background: var(--washi);
-}
-
-/* toast */
+nav.tabs button[aria-selected=true]::before { content: ""; position: absolute; top: -7px; left: 35%; right: 35%; height: 2px; background: var(--washi); }
 #toast {
   position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); transform: translateX(-50%) translateY(10px);
   background: var(--ink); color: var(--night); padding: 10px 16px; border-radius: 6px; max-width: calc(100% - 32px);
@@ -204,15 +174,11 @@ nav.tabs button[aria-selected=true]::before {
 }
 #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 #toast.err { background: var(--shu); color: #fff; }
-
-dialog {
-  background: var(--sheet); color: var(--ink); border: 0; border-radius: 3px; padding: 18px; max-width: 480px; width: calc(100% - 32px);
-}
+dialog { background: var(--sheet); color: var(--ink); border: 0; border-radius: 3px; padding: 18px; max-width: 480px; width: calc(100% - 32px); }
 dialog::backdrop { background: rgba(10, 14, 28, .75); }
 dialog h2 { font: 700 19px var(--cond); margin: 0 0 8px; }
 dialog p { margin: 0 0 10px; font-size: 14px; }
 dialog input { width: 100%; background: var(--night); border: 1px solid var(--crease); border-radius: 6px; padding: 10px; }
-
 .loading { color: var(--muted); padding: 40px 0; text-align: center; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 @media (min-width: 640px) { .facts { grid-template-columns: repeat(3, 1fr); } }
@@ -229,29 +195,16 @@ dialog input { width: 100%; background: var(--night); border: 1px solid var(--cr
     <h1 id="devName">Origami Kernel Manager</h1>
     <p id="devSub">Menghubungkan…</p>
   </div>
-  <button class="iconbtn" id="reload" aria-label="Muat ulang data">
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg>
-  </button>
 </header>
 
-<div id="banner" class="banner"></div>
-
 <main>
-  <section class="tab on" id="tab-home"><p class="loading">Memuat data perangkat…</p></section>
-  <section class="tab" id="tab-cpu"></section>
-  <section class="tab" id="tab-gpu"></section>
-  <section class="tab" id="tab-mem"></section>
-  <section class="tab" id="tab-more"></section>
-  <section class="tab" id="tab-saved"></section>
+  <section class="tab on" id="tab-menu"><p class="loading">Membuka Origami Kernel Manager…</p></section>
+  <section class="tab" id="tab-monitor"></section>
 </main>
 
 <nav class="tabs" role="tablist">
-  <button role="tab" data-tab="home" aria-selected="true">Ringkas</button>
-  <button role="tab" data-tab="cpu" aria-selected="false">CPU</button>
-  <button role="tab" data-tab="gpu" aria-selected="false">GPU</button>
-  <button role="tab" data-tab="mem" aria-selected="false">Memori</button>
-  <button role="tab" data-tab="more" aria-selected="false">Lainnya</button>
-  <button role="tab" data-tab="saved" aria-selected="false">Tersimpan</button>
+  <button role="tab" data-tab="menu" aria-selected="true">Menu OKM</button>
+  <button role="tab" data-tab="monitor" aria-selected="false">Monitor</button>
 </nav>
 
 <div id="toast" role="status" aria-live="polite"></div>
@@ -266,7 +219,7 @@ dialog input { width: 100%; background: var(--night); border: 1px solid var(--cr
 
 <dialog id="tokenDlg">
   <h2>Masukkan token</h2>
-  <p>Buka WebUI lewat link yang dicetak <code>okm-web</code> di Termux, atau tempel tokennya di sini. Token tersimpan di <code>~/.okm/webui_token</code>.</p>
+  <p>Buka WebUI lewat link yang dicetak <code>okm-web</code> di Termux, atau tempel tokennya di sini. Lihat lagi dengan <code>okm-web token</code>.</p>
   <input id="tokenInput" autocomplete="off" spellcheck="false">
   <div class="btns"><button class="btn primary" id="tokenBtn">Simpan token</button></div>
 </dialog>
@@ -275,10 +228,9 @@ dialog input { width: 100%; background: var(--night); border: 1px solid var(--cr
 "use strict";
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const attr = (o) => esc(JSON.stringify(o));
-let TOKEN = "", S = null, TAB = "home", BUSY = false;
+let TOKEN = "", M = null, INFO = null, TAB = "menu", BUSY = false, POLL = null;
 
-/* ---------- token & API ---------- */
+/* ---------------- token & API ---------------- */
 function initToken() {
   const m = location.hash.match(/t=([\w-]+)/);
   if (m) {
@@ -296,211 +248,216 @@ async function api(path, body) {
   try { r = await fetch(path, opt); } catch (e) { throw new Error("Server tidak terjangkau. Pastikan okm-web masih jalan di Termux."); }
   let j;
   try { j = await r.json(); } catch (e) { j = { ok: false, error: "Respons server tidak valid (HTTP " + r.status + ")" }; }
-  if (r.status === 401) $("#tokenDlg").open || $("#tokenDlg").showModal();
-  if (!j.ok) throw new Error(j.error || "HTTP " + r.status);
+  if (r.status === 401 && !$("#tokenDlg").open) $("#tokenDlg").showModal();
+  if (j.need_agree && !$("#agreeDlg").open) $("#agreeDlg").showModal();
+  if (!j.ok) throw Object.assign(new Error(j.error || "HTTP " + r.status), { payload: j, status: r.status });
   return j;
 }
-
 let toastT;
 function toast(msg, err) {
   const t = $("#toast");
   t.textContent = msg; t.className = err ? "show err" : "show";
-  clearTimeout(toastT); toastT = setTimeout(() => (t.className = err ? "err" : ""), err ? 5000 : 2200);
+  clearTimeout(toastT); toastT = setTimeout(() => (t.className = err ? "err" : ""), err ? 4500 : 2000);
 }
 
-/* ---------- formatting ---------- */
-const mhz = (khz) => (khz == null ? "–" : Math.round(khz / 1000));
-const fmtMhz = (v) => (v == null ? "–" : v >= 1000 ? (v / 1000).toFixed(2) + " GHz" : v + " MHz");
-const gb = (kb) => (kb / 1048576).toFixed(1);
-function uptime(s) {
+/* ---------------- OKM text helpers ---------------- */
+// Ikon Nerd Font di header OKM (area Private Use) tidak ada di font HP; ganti dengan titik.
+const PUA = /[-]|[\u{F0000}-\u{FFFFD}]/gu;
+function infoItem(line) {
+  const m = line.match(/^\s*\[([^\]]*)\]\s*(.*)$/);
+  let mk = "•", text = line.trim();
+  if (m) { const k = m[1].replace(PUA, "").trim(); mk = k || "•"; text = m[2]; }
+  const i = text.indexOf(": ");
+  if (i > 0) return `<li><span class="mk">${esc(mk)}</span><span><span class="k">${esc(text.slice(0, i))}:</span> <span class="v">${esc(text.slice(i + 2).trim() || "–")}</span></span></li>`;
+  return `<li><span class="mk">${esc(mk)}</span><span class="v">${esc(text)}</span></li>`;
+}
+function logHtml(text) {
+  return text.split("\n").map((l) => {
+    let h = esc(l.replace(PUA, "")).replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}" target="_blank" rel="noreferrer noopener">${u}</a>`);
+    if (/^\s*(\[-\]|error:|cat:|ls:)|No such file/i.test(l)) h = `<span class="err">${h}</span>`;
+    else if (/^\s*\[\+\]/.test(l)) h = `<span class="ok">${h}</span>`;
+    return h;
+  }).join("\n");
+}
+const isSpacer = (o) => !o.trim();
+const isBack = (o) => /^back to/i.test(o.trim());
+
+/* ---------------- menu rendering ---------------- */
+let lastHero = "";
+function renderMenu() {
+  const el = $("#tab-menu");
+  if (!M) return;
+  if (M.state === "exited") {
+    el.innerHTML = `<div class="sheet hero"><h2>OKM ditutup</h2><p class="sub">Kamu memilih Exit di menu utama.</p>
+      ${M.log ? `<pre class="log">${logHtml(M.log)}</pre>` : ""}
+      <div class="btns"><button class="btn primary" data-act="home">Buka OKM lagi</button></div></div>`;
+    return;
+  }
+  if (M.state === "busy") {
+    el.innerHTML = lastHero + `<div class="sheet"><div class="busy"><span class="dot"></span>OKM sedang menjalankan perintah…</div>
+      ${M.log ? `<pre class="log" id="liveLog">${logHtml(M.log)}</pre>` : ""}</div>`;
+    el.querySelectorAll("button").forEach((b) => (b.disabled = true));
+    const lg = $("#liveLog");
+    if (lg) lg.scrollTop = lg.scrollHeight;
+    return;
+  }
+  const p = M.prompt;
+  const crumbs = ["Main Menu", ...p.recipe].join(" › ");
+  const atMain = p.stack.length === 1 && p.stack[0] === "main_menu";
+  lastHero = `<div class="sheet hero">
+    <div class="navrow">
+      <button class="iconbtn" data-act="back" aria-label="Kembali"${atMain ? " disabled" : ""}>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <span class="crumbs">${esc(crumbs)}</span>
+      <button class="iconbtn" data-act="home" aria-label="Menu utama"${atMain ? " disabled" : ""}>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg></button>
+    </div>
+    <h2>${esc(p.title || "Origami Kernel Manager")}</h2>
+    ${p.info && p.info.length ? `<ul class="okinfo">${p.info.map(infoItem).join("")}</ul>` : ""}
+  </div>`;
+  let html = lastHero;
+  if (p.log) html += `<div class="sheet"><pre class="log">${logHtml(p.log)}</pre></div>`;
+  html += `<div class="sheet">${promptHtml(p)}</div>`;
+  el.innerHTML = html;
+  const f = $("#optFilter");
+  if (f) f.addEventListener("input", () => {
+    const q = f.value.toLowerCase();
+    el.querySelectorAll(".opts .opt").forEach((b) => (b.hidden = !!q && !b.textContent.toLowerCase().includes(q)));
+    el.querySelectorAll(".opts .spacer").forEach((s) => (s.hidden = !!q));
+  });
+}
+
+function promptHtml(p) {
+  const label = p.prompt.trim() ? `<p class="ptext">${esc(p.prompt.trim())}</p>` : "";
+  if (p.type === "select") {
+    const real = p.options.filter((o) => !isSpacer(o));
+    if (!real.length) {
+      return label + `<p class="none">OKM tidak menampilkan pilihan di sini.</p>
+        <div class="btns"><button class="btn" data-act="cancel">Batal (Esc)</button></div>`;
+    }
+    const filter = real.length > 14 ? `<input class="filter" id="optFilter" type="search" placeholder="Cari, seperti mengetik di fzf" aria-label="Cari pilihan">` : "";
+    const opts = p.options.map((o, i) => {
+      if (isSpacer(o)) return `<div class="spacer" role="separator"></div>`;
+      const cls = isBack(o) ? " back" : o === "Exit" && p.stack.length === 1 ? " exit" : "";
+      return `<button class="opt${cls}" data-act="pick" data-i="${i}">${esc(o.replace(PUA, ""))}</button>`;
+    }).join("");
+    return label + filter + `<div class="opts">${opts}</div>`;
+  }
+  if (p.type === "value") {
+    const cur = /^-?\d+$/.test(p.current) ? p.current : "";
+    const rangeOk = (p.max - p.min) / (p.step || 1) <= 5000;
+    return `${label}${p.desc ? `<p class="desc">${esc(p.desc)}</p>` : ""}
+      <div class="valrow">
+        <button class="step" data-act="dec" aria-label="Kurangi">−</button>
+        <input type="number" id="valInput" inputmode="numeric" min="${p.min}" max="${p.max}" step="${p.step || 1}" value="${esc(cur)}" aria-label="Nilai">
+        <button class="step" data-act="inc" aria-label="Tambah">+</button>
+      </div>
+      ${rangeOk && cur !== "" ? `<input type="range" id="valRange" min="${p.min}" max="${p.max}" step="${p.step || 1}" value="${esc(cur)}" aria-label="Geser nilai">` : ""}
+      <p class="meta">Sekarang ${esc(p.current || "–")}. Rentang ${p.min}–${p.max}, langkah ${p.step}.</p>
+      <p class="meta">${esc(p.path)}</p>
+      <div class="btns"><button class="btn primary" data-act="value">Terapkan</button>
+      <button class="btn" data-act="cancel">Batal</button></div>`;
+  }
+  if (p.type === "fields") {
+    return `${label}${p.fields.map((f, i) => `<div class="field">
+        <div class="fh"><b>${esc(f.label)}</b><input type="number" data-fi="${i}" min="${f.min}" max="${f.max}" value="${f.value ?? f.min}" aria-label="${esc(f.label)}"></div>
+        <input type="range" data-fr="${i}" min="${f.min}" max="${f.max}" value="${f.value ?? f.min}" aria-label="Geser ${esc(f.label)}">
+        <p class="meta">Rentang ${f.min}–${f.max}</p></div>`).join("")}
+      <div class="btns"><button class="btn primary" data-act="fields">Terapkan</button>
+      <button class="btn" data-act="cancel">Selesai</button></div>`;
+  }
+  return `<p class="none">Jenis prompt tidak dikenal.</p>`;
+}
+
+/* ---------------- menu actions ---------------- */
+async function menuCall(body) {
+  if (BUSY) return;
+  BUSY = true;
+  document.querySelectorAll("#tab-menu button").forEach((b) => (b.disabled = true));
+  try {
+    M = body ? await api("/api/menu", body) : await api("/api/menu");
+  } catch (e) {
+    if (e.payload && e.payload.state) M = e.payload;
+    if (e.status !== 403) toast(e.message, true);
+  }
+  BUSY = false;
+  renderMenu();
+  schedulePoll();
+}
+function schedulePoll() {
+  clearTimeout(POLL);
+  if (M && M.state === "busy") POLL = setTimeout(() => menuCall(null), 700);
+}
+const answer = (value) => menuCall({ action: "answer", id: M.prompt.id, value });
+
+document.addEventListener("click", (e) => {
+  const tabBtn = e.target.closest("nav.tabs button");
+  if (tabBtn) return showTab(tabBtn.dataset.tab);
+  const el = e.target.closest("[data-act]");
+  if (!el || el.disabled || BUSY) return;
+  const p = M && M.prompt;
+  switch (el.dataset.act) {
+    case "pick": return answer(p.options[+el.dataset.i]);
+    case "back": return menuCall({ action: "back", id: p.id });
+    case "home": return menuCall({ action: "home" });
+    case "cancel": return answer("");
+    case "inc": case "dec": {
+      const inp = $("#valInput");
+      const step = p.step || 1, cur = Number(inp.value || p.min);
+      inp.value = Math.min(p.max, Math.max(p.min, cur + (el.dataset.act === "inc" ? step : -step)));
+      const r = $("#valRange");
+      if (r) r.value = inp.value;
+      return;
+    }
+    case "value": {
+      const v = $("#valInput").value.trim();
+      if (!/^-?\d+$/.test(v)) return toast("Isi angka bulat dulu", true);
+      return answer(v);
+    }
+    case "fields": return answer([...document.querySelectorAll("[data-fi]")].map((i) => i.value.trim()).join(" "));
+  }
+});
+document.addEventListener("input", (e) => {
+  const t = e.target;
+  if (t.id === "valRange") $("#valInput").value = t.value;
+  if (t.id === "valInput") { const r = $("#valRange"); if (r) r.value = t.value; }
+  if (t.dataset.fr !== undefined) document.querySelector(`[data-fi="${t.dataset.fr}"]`).value = t.value;
+  if (t.dataset.fi !== undefined) document.querySelector(`[data-fr="${t.dataset.fi}"]`).value = t.value;
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && e.target.id === "valInput") $("[data-act=value]").click();
+  if (e.key === "Enter" && e.target.id === "optFilter") {
+    const first = [...document.querySelectorAll(".opts .opt")].find((b) => !b.hidden);
+    if (first) first.click();
+  }
+});
+
+/* ---------------- monitor ---------------- */
+const fmtUp = (s) => {
   if (s == null) return "–";
   const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
   return (d ? d + " hari " : "") + h + " jam " + m + " mnt";
-}
-function clusterLabel(p) {
-  const range = p.cpus.length > 1 ? `cpu${p.cpus[0]}–${p.cpus[p.cpus.length - 1]}` : `cpu${p.cpus[0]}`;
-  if (p.single) return { title: "Semua core", range };
-  return { title: p.name ? "Cluster " + p.name : "Policy " + p.id, range };
-}
-
-/* ---------- control builders ---------- */
-function selectRow(label, sub, act, data, value, opts, warn) {
-  const has = opts.some((o) => String(o.v) === String(value));
-  const extra = has ? "" : `<option selected disabled>${esc(value ?? "tidak diketahui")}</option>`;
-  return `<label class="row"><span class="lbl"><b>${esc(label)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}${warn ? `<small class="warn">${esc(warn)}</small>` : ""}</span>
-    <select data-act="${act}" data-x="${attr(data)}"${warn ? ` data-warn="${esc(warn)}"` : ""}>${extra}${opts
-      .map((o) => `<option value="${esc(o.v)}"${String(o.v) === String(value) ? " selected" : ""}>${esc(o.label ?? o.v)}</option>`)
-      .join("")}</select></label>`;
-}
-function toggleRow(label, sub, data, on) {
-  return `<div class="row"><span class="lbl"><b>${esc(label)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span>
-    <span class="switch"><input type="checkbox" role="switch" aria-label="${esc(label)}" data-act="toggle" data-x="${attr(data)}"${on ? " checked" : ""}><span></span></span></div>`;
-}
-function tunableRow(t) {
-  if (t.kind === "number") {
-    return `<div class="row numrow"><span class="lbl"><b>${esc(t.label)}</b>${t.desc ? `<small>${esc(t.desc)}</small>` : ""}</span>
-      <span class="num"><small class="range">Rentang ${t.lo}–${t.hi}</small><input type="number" inputmode="numeric" min="${t.lo}" max="${t.hi}" value="${esc(t.value)}" aria-label="${esc(t.label)}" data-orig="${esc(t.value)}">
-      <button class="btn" data-act="tun-num" data-x="${attr({ id: t.id })}" disabled>Terapkan</button></span></div>`;
-  }
-  if (t.kind === "toggle") {
-    const on = t.opts.length ? t.value === t.opts[0].v : false;
-    return toggleRow(t.label, t.desc + (t.value == null ? ` Nilai sekarang: ${t.raw}` : ""), { id: t.id, on: t.opts[0].v, off: t.opts[1].v }, on);
-  }
-  return selectRow(t.label, t.desc, "tun", { id: t.id }, t.value ?? t.raw, t.opts, t.warn);
-}
-const tunables = (sec) => (S.tunables || []).filter((t) => t.sec === sec);
-function sheet(title, sub, body, cls = "") {
-  return `<div class="sheet ${cls}"><h2>${esc(title)}</h2>${sub ? `<p class="sub">${sub}</p>` : ""}${body}</div>`;
-}
-
-/* ---------- renderers ---------- */
-function renderHeader() {
-  const d = S.device;
-  $("#devName").textContent = [d.manufacturer, d.model].filter(Boolean).join(" ") || "Origami Kernel Manager";
-  $("#devSub").textContent = [d.chipset || d.soc, d.android && "Android " + d.android].filter(Boolean).join(", ");
-}
-
-function renderBanner() {
-  const b = $("#banner");
-  if (S.okm.boot_pending) {
-    b.innerHTML = `<p>Terapkan pengaturan dari sesi sebelumnya?</p>
-      <div class="btns"><button class="btn" data-act="boot" data-x='{"action":"apply"}'>Terapkan</button>
-      <button class="btn ghost" data-act="boot" data-x='{"action":"skip"}'>Lewati</button></div>`;
-  } else b.innerHTML = "";
-}
-
-function renderHome() {
-  const pols = S.cpu.policies;
-  const groups = pols.length ? pols.map((p) => ({ name: p.single ? "" : (p.name || "policy" + p.id), cpus: p.cpus }))
-    : [{ name: "", cpus: S.cpu.cores.map((c) => c.cpu) }];
+};
+const gb = (kb) => (kb / 1048576).toFixed(1);
+function renderMonitor() {
+  if (!INFO) return;
+  const groups = INFO.clusters;
   const strips = groups.map((g) => `<div class="cluster" style="--n:${g.cpus.length}">${g.cpus.map((c) => `
-      <div class="core" id="core${c}"><div class="mhz">–<small>&nbsp;</small></div><div class="bar"><div class="fill" style="height:0"></div></div><div class="id">cpu${c}</div></div>`).join("")}</div>`).join("");
+    <div class="core" id="core${c}"><div class="mhz">–<small>&nbsp;</small></div><div class="bar"><div class="fill" style="height:0"></div></div><div class="id">cpu${c}</div></div>`).join("")}</div>`).join("");
   const names = groups.some((g) => g.name) ? `<div class="cluster-names">${groups.map((g) => `<span style="--n:${g.cpus.length}">${esc(g.name)}</span>`).join("")}</div>` : "";
-  const d = S.device;
-  $("#tab-home").innerHTML =
-    sheet("Core CPU", "Frekuensi dan beban tiap core, diperbarui tiap 2 detik.", `<div class="cores">${strips}</div>${names}`, "hero") +
-    sheet("Sekarang", "", `<dl class="facts" id="facts">
-      <div><dt>Beban CPU</dt><dd id="fCpu">–</dd></div>
-      <div><dt>Suhu CPU</dt><dd id="fTemp">–</dd></div>
-      <div><dt>GPU</dt><dd id="fGpu">–</dd></div>
-      <div><dt>RAM terpakai</dt><dd id="fRam">–</dd></div>
-      <div><dt>Baterai</dt><dd id="fBat">–</dd></div>
-      <div><dt>Menyala</dt><dd id="fUp">–</dd></div></dl>`) +
-    sheet("Perangkat", "", `<dl class="facts text">
-      <div><dt>Chipset</dt><dd>${esc(d.chipset || "–")} <small>(${esc(d.soc)})</small></dd></div>
-      <div><dt>GPU</dt><dd>${esc(d.gpu || "–")}</dd></div>
-      <div><dt>Kernel</dt><dd>${esc(d.kernel)}</dd></div>
-      <div><dt>SELinux</dt><dd>${esc(d.selinux || "–")}</dd></div>
-      <div><dt>Arsitektur</dt><dd>${esc(d.arch)}</dd></div>
-      <div><dt>OKM</dt><dd>${esc(d.okm)}</dd></div></dl>`);
-}
-
-function renderCPU() {
-  const ex = S.cpu.mtk || {};
-  let html = "";
-  if (ex.ppm !== undefined && !(ex.ppm && ex.ppm_hard_limit)) {
-    html += sheet("PPM MediaTek", "", `<p class="note warn">Batas frekuensi CPU di chip ini diatur lewat PPM. Aktifkan PPM dan kebijakan PPM_POLICY_HARD_USER_LIMIT dulu dari <code>okm</code> (CPU control → Mediatek Performance and Power Management), kalau tidak, batas max/min di bawah tidak berpengaruh.</p>`);
-  }
-  for (const p of S.cpu.policies) {
-    const L = clusterLabel(p);
-    const fopts = p.freqs.map((f) => ({ v: f, label: mhz(f) + " MHz" }));
-    const x = (which) => ({ policy: p.id, which });
-    html += sheet(L.title, `${L.range}, hardware ${mhz(p.hw_min)}–${mhz(p.hw_max)} MHz`,
-      selectRow("Governor", "", "cpu.gov", { policy: p.id }, p.governor, p.governors.map((g) => ({ v: g }))) +
-      (fopts.length
-        ? selectRow("Frekuensi maksimum", "", "cpu.freq", x("max"), p.max, fopts) + selectRow("Frekuensi minimum", "", "cpu.freq", x("min"), p.min, fopts)
-        : `<p class="note">Kernel tidak menyediakan daftar frekuensi untuk policy ini.</p>`));
-  }
-  if (!S.cpu.policies.length) html += sheet("CPU", "", `<p class="note">Antarmuka cpufreq tidak ditemukan.</p>`);
-  const online = S.cpu.cores.filter((c) => c.online).length;
-  html += sheet("Core online", "Ketuk untuk menyalakan atau mematikan core. cpu0 selalu menyala.",
-    `<div class="chips">${S.cpu.cores.map((c) => `<button class="chip${c.online ? " on" : ""}" data-act="core" data-x="${attr({ cpu: c.cpu, value: c.online ? 0 : 1 })}"${!c.toggle || (c.online && online <= 1) ? " disabled" : ""}>
-      <b>cpu${c.cpu}</b><small>${c.online ? "menyala" : "mati"}</small></button>`).join("")}</div>`);
-  const mt = tunables("cpu");
-  if (mt.length) html += sheet("Fitur MediaTek", "", mt.map(tunableRow).join(""));
-  $("#tab-cpu").innerHTML = html;
-}
-
-function renderGPU() {
-  const g = S.gpu;
-  let body = "";
-  const opts = (g.opps || []).map((o) => ({ v: o.v, label: o.mhz + " MHz" }));
-  if (!g.backend) {
-    body = `<p class="note">Antarmuka GPU di perangkat ini (node ${esc(g.node || "tidak terdeteksi")}) belum didukung WebUI. Pakai <code>okm</code> di terminal untuk GPU control.</p>`;
-  } else {
-    if (g.governors && g.governors.length) body += selectRow("Governor", "", "gpu.gov", {}, g.governor, g.governors.map((v) => ({ v })));
-    if (opts.length) {
-      const sub = g.backend.startsWith("mtk") ? "Batas lewat GED." : "";
-      body += selectRow("Frekuensi maksimum", sub, "gpu.freq", { which: "max" }, g.max ?? (g.max_raw != null ? g.max_raw + " KHz" : null), opts);
-      body += selectRow("Frekuensi minimum", sub, "gpu.freq", { which: "min" }, g.min ?? (g.min_raw != null ? g.min_raw + " KHz" : null), opts);
-    }
-    if (g.backend === "mtk_gpufreqv2") {
-      body += selectRow("Kunci frekuensi (tanpa DVFS)", g.lock.active ? "Sedang dikunci." : "", "gpu.lock", {}, g.lock.active ? "Dikunci" : -1,
-        [{ v: -1, label: "Tidak dikunci" }, ...opts]);
-    } else if (g.backend === "mtk_gpufreq") {
-      body += selectRow("Kunci frekuensi (tanpa DVFS)", g.lock.raw, "gpu.lock", {}, g.lock.active ? "Dikunci" : 0,
-        [{ v: 0, label: "Tidak dikunci" }, ...(g.opps || []).map((o) => ({ v: o.f, label: o.mhz + " MHz" }))]);
-    }
-  }
-  let html = sheet("GPU", esc([g.name, g.backend && "antarmuka " + g.backend].filter(Boolean).join(", ")), body);
-  const gt = tunables("gpu");
-  if (gt.length) html += sheet("MediaTek GED", "", gt.map(tunableRow).join(""));
-  $("#tab-gpu").innerHTML = html;
-}
-
-function renderMem() {
-  const mt = tunables("memory");
-  $("#tab-mem").innerHTML =
-    sheet("Parameter memori", "", mt.length ? mt.map(tunableRow).join("") : `<p class="note">Tidak ada parameter yang bisa diatur.</p>`) +
-    sheet("Bersihkan cache", "Sekali jalan, tidak disimpan. Aman, tapi app akan terasa lebih lambat sebentar.",
-      `<div class="btns"><button class="btn" data-act="drop" data-x='{"value":"1"}'>Page cache</button>
-       <button class="btn" data-act="drop" data-x='{"value":"2"}'>Dentries &amp; inode</button>
-       <button class="btn" data-act="drop" data-x='{"value":"3"}'>Semuanya</button></div>`);
-}
-
-function renderMore() {
-  let html = "";
-  if (S.io.length) html += sheet("I/O scheduler", "", S.io.map((b) => selectRow(b.block, "", "io", { block: b.block }, b.value, b.opts.map((v) => ({ v })))).join(""));
-  const nt = tunables("net");
-  if (nt.length) html += sheet("Jaringan", "", nt.map(tunableRow).join(""));
-  const ms = tunables("misc");
-  if (ms.length) html += sheet("Lain-lain", "", ms.map(tunableRow).join(""));
-  $("#tab-more").innerHTML = html || sheet("Lainnya", "", `<p class="note">Tidak ada pengaturan tambahan di perangkat ini.</p>`);
-}
-
-async function renderSaved() {
-  const o = S.okm;
-  const el = $("#tab-saved");
-  let items = [];
-  try { items = (await api("/api/saved")).items; } catch (e) { toast(e.message, true); }
-  el.innerHTML =
-    sheet("Terapkan ulang pengaturan", "Fitur <i>Apply previous settings</i> milik OKM. Saat aktif, setiap perubahan disimpan dan bisa diterapkan lagi setelah reboot.",
-      toggleRow("Simpan & terapkan ulang", o.execstoredcmd ? "Aktif. Perubahan dari WebUI dan okm tersimpan." : "Mati. Perubahan hilang setelah reboot.", { saved: "execstoredcmd" }, o.execstoredcmd) +
-      toggleRow("Izinkan perintah berisiko", "Misalnya offset voltase CPU. Ikut diterapkan ulang hanya kalau ini aktif.", { saved: "risky" }, o.risky) +
-      `<p class="note">Database: <code>${esc(o.db_path)}</code></p>`) +
-    sheet("Perintah tersimpan", items.length ? items.length + " perintah" : "",
-      (items.length
-        ? `<ul class="saved">${items.map((i) => `<li><div><b>${esc(i.id)}${i.risky ? ` <span class="tag">berisiko</span>` : ""}</b><code>${esc(i.command)}</code></div>
-            <button class="btn danger" data-act="sv-del" data-x="${attr({ id: i.id })}" aria-label="Hapus ${esc(i.id)}">Hapus</button></li>`).join("")}</ul>
-           <div class="btns"><button class="btn primary" data-act="sv-apply">Terapkan semua sekarang</button><button class="btn danger" data-act="sv-clear">Hapus semua</button></div>`
-        : `<p class="empty">Belum ada. Aktifkan “Simpan &amp; terapkan ulang”, lalu ubah pengaturan apa pun.</p>`)) +
-    sheet("Tentang", "", `<p class="note">OKM WebUI ${esc(S.webui)} untuk Origami Kernel Manager ${esc(S.device.okm)} karya Rem01Gaming.
-      Semua perubahan dijalankan oleh fungsi OKM yang terpasang di Termux-mu.</p>
+  const d = INFO.device;
+  $("#tab-monitor").innerHTML =
+    `<div class="sheet hero"><h2>Core CPU</h2><p class="sub">Frekuensi (MHz) dan beban tiap core, diperbarui tiap 2 detik.</p><div class="cores">${strips}</div>${names}</div>
+     <div class="sheet"><h2>Sekarang</h2><dl class="facts">
+      <div><dt>Beban CPU</dt><dd id="fCpu">–</dd></div><div><dt>Suhu CPU</dt><dd id="fTemp">–</dd></div>
+      <div><dt>GPU</dt><dd id="fGpu">–</dd></div><div><dt>RAM terpakai</dt><dd id="fRam">–</dd></div>
+      <div><dt>Baterai</dt><dd id="fBat">–</dd></div><div><dt>Menyala</dt><dd id="fUp">–</dd></div></dl></div>
+     <div class="sheet"><h2>Tentang</h2><p class="sub">OKM WebUI ${esc(INFO.webui)} menjalankan menu Origami Kernel Manager ${esc(d.okm_version)} karya Rem01Gaming yang terpasang di Termux-mu.</p>
       <div class="btns"><a class="btn" href="https://github.com/Rem01Gaming/origami_kernel_manager" target="_blank" rel="noreferrer noopener">Repo OKM</a>
-      <a class="btn" href="https://saweria.co/Rem01Gaming" target="_blank" rel="noreferrer noopener">Dukung developer OKM</a>
-      <button class="btn" data-act="redetect">Deteksi ulang hardware</button></div>`);
+      <a class="btn" href="https://github.com/papertop221/Okm-webui" target="_blank" rel="noreferrer noopener">Repo WebUI</a></div></div>`;
 }
-
-function renderAll() {
-  renderHeader(); renderBanner(); renderHome(); renderCPU(); renderGPU(); renderMem(); renderMore();
-  if (TAB === "saved") renderSaved();
-  if (!S.okm.risk && !$("#agreeDlg").open) $("#agreeDlg").showModal();
-  pollStats();
-}
-
-/* ---------- live stats ---------- */
 async function pollStats() {
-  if (!S || document.hidden || TAB !== "home") return;
+  if (!INFO || document.hidden || TAB !== "monitor") return;
   let st;
   try { st = (await api("/api/stats")).stats; } catch (e) { return; }
   for (const c of st.cpu.cores) {
@@ -510,7 +467,7 @@ async function pollStats() {
     el.querySelector(".mhz").innerHTML = c.online ? `${c.mhz ?? "–"}<small>${c.usage ?? 0}%</small>` : `off<small>&nbsp;</small>`;
     el.querySelector(".fill").style.height = (c.online ? Math.max(2, c.usage || 0) : 0) + "%";
   }
-  const set = (id, html) => { const e = $(id); if (e) e.innerHTML = html; };
+  const set = (id, h) => { const e = $(id); if (e) e.innerHTML = h; };
   set("#fCpu", st.cpu.usage == null ? "–" : st.cpu.usage + "<small> %</small>");
   set("#fTemp", st.cpu.temp == null ? "–" : st.cpu.temp + "<small> °C</small>");
   set("#fGpu", st.gpu.mhz == null ? "–" : st.gpu.mhz + "<small> MHz" + (st.gpu.load != null ? ", " + st.gpu.load + "%" : "") + "</small>");
@@ -518,91 +475,38 @@ async function pollStats() {
   set("#fRam", m.MemTotal ? gb(m.MemTotal - m.MemAvailable) + `<small> / ${gb(m.MemTotal)} GB</small>` : "–");
   const b = st.battery;
   set("#fBat", b.capacity == null ? "–" : b.capacity + `<small> %${b.temp != null ? ", " + b.temp + " °C" : ""}</small>`);
-  set("#fUp", `<small>${uptime(st.uptime)}</small>`);
+  set("#fUp", `<small>${fmtUp(st.uptime)}</small>`);
 }
 setInterval(pollStats, 2000);
-document.addEventListener("visibilitychange", pollStats);
 
-/* ---------- state & actions ---------- */
-async function loadState(quiet) {
-  const btn = $("#reload");
-  btn.classList.add("spin");
+/* ---------------- boot ---------------- */
+function showTab(name) {
+  TAB = name;
+  document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("on", t.id === "tab-" + name));
+  document.querySelectorAll("nav.tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
+  if (name === "monitor") pollStats();
+  window.scrollTo(0, 0);
+}
+async function boot() {
   try {
-    S = (await api("/api/state")).state;
-    renderAll();
+    INFO = (await api("/api/info")).info;
   } catch (e) {
-    if (!quiet) toast(e.message, true);
-    if (!S) $("#tab-home").innerHTML = `<p class="loading">${esc(e.message)}</p>`;
-  } finally { btn.classList.remove("spin"); }
+    $("#tab-menu").innerHTML = `<p class="loading">${esc(e.message)}</p>`;
+    return;
+  }
+  const d = INFO.device;
+  $("#devName").textContent = [d.manufacturer, d.model].filter(Boolean).join(" ") || "Origami Kernel Manager";
+  $("#devSub").textContent = [d.chipset || d.soc, d.android && "Android " + d.android, "OKM " + d.okm_version].filter(Boolean).join(", ");
+  renderMonitor();
+  if (!INFO.risk) { $("#agreeDlg").showModal(); return; }
+  menuCall(null);
 }
-
-async function run(el, fn, okMsg) {
-  if (BUSY) return;
-  BUSY = true;
-  if (el) el.disabled = true;
-  try {
-    const r = await fn();
-    toast(okMsg ? okMsg : r && r.stored ? "Diterapkan dan disimpan ke OKM" : "Diterapkan");
-  } catch (e) { toast(e.message, true); }
-  BUSY = false;
-  await loadState(true);
-}
-const set = (payload) => api("/api/set", payload);
-
-document.addEventListener("change", (e) => {
-  const el = e.target.closest("[data-act]");
-  if (!el) return;
-  const x = JSON.parse(el.dataset.x || "{}");
-  const act = el.dataset.act;
-  if (act === "toggle") {
-    if (x.saved) return run(el, () => api("/api/saved", { action: "set", key: x.saved, value: el.checked }), "Pengaturan OKM diperbarui");
-    return run(el, () => set({ id: x.id, value: el.checked ? x.on : x.off }));
-  }
-  const v = el.value;
-  if (el.dataset.warn && v === "permissive" && !confirm(el.dataset.warn + "\n\nTetap lanjutkan?")) { el.value = el.querySelector("[selected]")?.value ?? ""; return; }
-  if (act === "cpu.gov") return run(el, () => set({ id: "cpu.gov", policy: x.policy, value: v }));
-  if (act === "cpu.freq") return run(el, () => set({ id: "cpu.freq", policy: x.policy, which: x.which, value: v }));
-  if (act.startsWith("gpu.")) return run(el, () => set({ id: act, which: x.which, value: v }));
-  if (act === "io") return run(el, () => set({ id: "io.sched", block: x.block, value: v }));
-  if (act === "tun") return run(el, () => set({ id: x.id, value: v }));
-});
-
-document.addEventListener("input", (e) => {
-  if (e.target.matches("input[type=number]")) {
-    const btn = e.target.parentElement.querySelector("button");
-    btn.disabled = e.target.value === "" || e.target.value === e.target.dataset.orig;
-  }
-});
-
-document.addEventListener("click", (e) => {
-  const tabBtn = e.target.closest("nav.tabs button");
-  if (tabBtn) return showTab(tabBtn.dataset.tab);
-  const el = e.target.closest("button[data-act]");
-  if (!el) return;
-  const x = JSON.parse(el.dataset.x || "{}");
-  switch (el.dataset.act) {
-    case "tun-num": {
-      const inp = el.parentElement.querySelector("input");
-      return run(el, () => set({ id: x.id, value: inp.value }));
-    }
-    case "core": return run(el, () => set({ id: "cpu.online", cpu: x.cpu, value: x.value }));
-    case "drop": return run(el, () => set({ id: "vm.drop_caches", value: x.value }), "Cache dibersihkan");
-    case "boot": return run(el, () => api("/api/boot", x), x.action === "apply" ? "Pengaturan sebelumnya diterapkan" : "Dilewati untuk sesi ini");
-    case "sv-apply": return run(el, () => api("/api/saved", { action: "apply" }), "Semua perintah tersimpan diterapkan");
-    case "sv-del": return run(el, () => api("/api/saved", { action: "del", id: x.id }), "Dihapus");
-    case "sv-clear":
-      if (!confirm("Hapus semua perintah tersimpan? Pengaturan yang sedang aktif tidak berubah.")) return;
-      return run(el, () => api("/api/saved", { action: "clear" }), "Semua perintah tersimpan dihapus");
-    case "redetect": return run(el, () => api("/api/redetect", {}), "Hardware dideteksi ulang");
-  }
-});
-
-$("#reload").addEventListener("click", () => loadState());
 $("#agreeBtn").addEventListener("click", async () => {
   try {
     await api("/api/agree", { text: $("#agreeInput").value });
     $("#agreeDlg").close();
-    loadState(true);
+    INFO.risk = true;
+    menuCall(null);
   } catch (e) { toast(e.message, true); }
 });
 $("#agreeDlg").addEventListener("cancel", (e) => e.preventDefault());
@@ -610,20 +514,12 @@ $("#tokenBtn").addEventListener("click", () => {
   TOKEN = $("#tokenInput").value.trim();
   try { localStorage.setItem("okm_token", TOKEN); } catch (e) {}
   $("#tokenDlg").close();
-  loadState();
+  boot();
 });
-
-function showTab(name) {
-  TAB = name;
-  document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("on", t.id === "tab-" + name));
-  document.querySelectorAll("nav.tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
-  if (name === "saved" && S) renderSaved();
-  if (name === "home") pollStats();
-  window.scrollTo(0, 0);
-}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && M && M.state === "busy") schedulePoll(); });
 
 initToken();
-if (!TOKEN) $("#tokenDlg").showModal(); else loadState();
+if (!TOKEN) $("#tokenDlg").showModal(); else boot();
 </script>
 </body>
 </html>

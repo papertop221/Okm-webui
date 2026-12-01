@@ -1,10 +1,8 @@
 # OKM WebUI
 
-WebUI simpel untuk [Origami Kernel Manager](https://github.com/Rem01Gaming/origami_kernel_manager) (OKM) di Termux. Buka di browser HP, atur kernel pakai tombol dan dropdown, tanpa menu fzf.
+WebUI untuk [Origami Kernel Manager](https://github.com/Rem01Gaming/origami_kernel_manager) (OKM) di Termux. Semua menu OKM tampil di browser HP, persis sama dengan versi terminal, tapi dioperasikan dengan ketukan, bukan fzf dan tombol panah.
 
-Cocok kalau kamu sering menyetel CPU, GPU, memori, dan jaringan dari HP root, tapi lebih nyaman dengan layar sentuh daripada menu terminal. Frekuensi dan beban tiap core tampil langsung, dan semua perubahan ikut tersimpan di database OKM.
-
-WebUI ini tidak menggantikan OKM. Dia memakai script OKM yang sudah terpasang: deteksi hardware dari `init_run.sh`, helper `apply`, fungsi-fungsi `-exec`, dan database `~/.okm/okm.db`. Jadi pengaturan dari WebUI dan dari `okm` di terminal saling nyambung.
+Yang tampil bukan tiruan menu. WebUI menjalankan `main_menu` OKM yang terpasang di Termux-mu, lalu hanya mengganti lapisan tampilannya: pilihan fzf/fzy jadi daftar tombol, tuner angka (↑ ↓) jadi kolom angka dengan − / +, dan tuner warna layar jadi slider. Karena itu setiap menu, sub-opsi, urutan, header info, pesan, dan penyimpanan ke database sama dengan `okm`, dan ikut berubah otomatis kalau OKM di-update.
 
 ## Syarat
 
@@ -23,31 +21,36 @@ bash install.sh
 okm-web
 ```
 
-Untuk update di perangkat lain: `git pull && bash install.sh`.
+Untuk update: `git pull && bash install.sh`.
 
 `okm-web` akan minta akses root, menjalankan server di `127.0.0.1:8686`, lalu membuka browser otomatis. Biarkan Termux tetap terbuka selama memakai WebUI. Berhenti dengan `Ctrl+C`.
 
 Kalau browser tidak terbuka sendiri, salin link yang tercetak di Termux (bentuknya `http://127.0.0.1:8686/#t=TOKEN`).
 
-## Isi tiap tab
+## Isi
 
-| Tab | Isi |
+**Menu OKM:** semua menu asli OKM, termasuk:
+
+| Menu | Contoh sub-opsi |
 |---|---|
-| Ringkas | Frekuensi dan beban per core (live), suhu CPU, GPU, RAM, baterai, info perangkat |
-| CPU | Governor, frekuensi max/min per cluster, core online/offline, fitur MediaTek (sched boost, CCI mode, power mode) |
-| GPU | Governor & frekuensi max/min (devfreq, MediaTek GED, `/sys/kernel/gpu`), kunci frekuensi MediaTek, toggle GED |
-| Memori | Swappiness, VFS cache pressure, dirty ratio, min free kbytes, Simple LMK, bersihkan cache |
-| Lainnya | I/O scheduler, TCP congestion, ECN, Fast Open, SACK, SELinux, thermal governor, DT2W |
-| Tersimpan | Fitur *Apply previous settings* OKM, daftar perintah tersimpan, terapkan / hapus |
+| CPU control | Set Governor, **Governor parameter** (semua parameter governor), Set max/min freq, CPU Core control, Mediatek PPM / CCI / Power mode / Sched Boost, CPU Voltage offset, CPU Bus Control |
+| GPU control | Sesuai GPU-mu: devfreq, Mediatek gpufreq/gpufreqv2 + GED, Adreno kgsl, Tegra, Tensor, OMAP, Simple GPU Algorithm, Adreno Idler |
+| DRAM control | Mediatek DVFSRC atau devfreq DRAM |
+| Memory settings | Drop cache, swappiness, min/extra free kbytes, VFS cache pressure, dirty ratio, laptop mode, Simple LMK |
+| Scheduler settings | Semua parameter `/proc/sys/kernel/sched_*` |
+| Networking settings | TCP congestion, SYN cookies, ECN, Fast Open, SACK, timestamps, BPF JIT harden |
+| Miscellaneous settings | I/O scheduler, thermal governor, devfreq custom, SELinux, DT2W, touchpanel, fitur Mediatek |
+| Charging controller | Tes charging switch, idle charging |
+| Display color calibration | Mediatek Videox Livedisplay / Snapdragon KCAL |
+| OKM Settings | Apply previous settings, Allow risky execution, Clear database |
 
-Opsi yang tidak didukung kernel-mu otomatis disembunyikan.
+Menu yang tidak didukung kernel-mu disembunyikan atau menampilkan pesan error yang sama seperti di terminal. Tombol ← kembali satu langkah, tombol rumah ke Main Menu. Daftar yang panjang (misalnya Scheduler) punya kolom cari seperti mengetik di fzf. Aksi yang lama (misalnya tes charging switch) menampilkan output OKM secara live.
+
+**Monitor:** frekuensi dan beban tiap core, suhu CPU, GPU, RAM, dan baterai, diperbarui tiap 2 detik.
 
 ## Menyimpan pengaturan setelah reboot
 
-OKM hanya menyimpan perubahan kalau fitur **Apply previous settings** aktif. Nyalakan di tab **Tersimpan**. Setelah itu:
-
-- Setiap perubahan dari WebUI masuk ke database OKM, dengan ID yang sama seperti versi CLI (`cpu.big.governor`, `vm.swappiness`, dst). Perubahan dari WebUI menimpa perubahan CLI untuk pengaturan yang sama, begitu juga sebaliknya.
-- Setelah reboot, WebUI menampilkan banner "Terapkan pengaturan dari sesi sebelumnya?", sama seperti prompt di `okm`.
+Sama seperti OKM: aktifkan **OKM Settings → Apply previous settings**. Setelah reboot, saat WebUI pertama dibuka akan muncul prompt OKM "Apply previous settings? [Y/n]".
 
 Supaya otomatis saat boot, pasang **Termux:Boot**, lalu buat `~/.termux/boot/okm.sh`:
 
@@ -66,7 +69,7 @@ okm-web               jalankan WebUI
 okm-web --port 9000   pakai port lain
 okm-web --lan         bisa dibuka dari PC/HP lain di Wi-Fi yang sama
 okm-web --no-open     jangan buka browser otomatis
-okm-web apply         terapkan pengaturan tersimpan lalu keluar
+okm-web apply         terapkan pengaturan tersimpan OKM lalu keluar
 okm-web token         tampilkan link + token
 ```
 
@@ -75,19 +78,36 @@ Database OKM dicari otomatis di `~/.okm/okm.db` (juga `~/.suroot/.okm/okm.db` un
 ## Keamanan
 
 - Server hanya mendengarkan `127.0.0.1` kecuali pakai `--lan`.
-- Semua API butuh token acak (tersimpan di `~/.okm/webui_token`, mode 600). Token ada di bagian `#` link, jadi tidak ikut terkirim ke server lain lewat referrer.
-- Setiap nilai divalidasi dulu (harus ada di daftar governor/frekuensi kernel, atau dalam rentang angka OKM), dan path dibatasi ke `/sys` dan `/proc`.
-- Disclaimer OKM ("I AGREE") tetap wajib sebelum bisa mengubah apa pun.
+- Semua API butuh token acak (tersimpan di `~/.okm/webui_token`, mode 600). Token ada di bagian `#` link, jadi tidak ikut terkirim ke situs lain lewat referrer.
+- Browser hanya bisa mengirim pilihan yang memang ada di menu OKM saat itu, atau angka dalam rentang yang ditetapkan OKM.
+- Disclaimer OKM ("I AGREE") tetap wajib sebelum menu bisa dibuka.
 
 Dengan `--lan`, siapa pun di jaringan yang tahu tokennya bisa mengubah kernel HP-mu. Pakai hanya di jaringan sendiri.
 
-## Belum ada di WebUI
+## Cara kerja
 
-Fitur berikut tetap lewat `okm` di terminal: kontrol DRAM, kalibrasi warna layar, charging controller / idle charging, offset voltase CPU, PPM policy MediaTek, parameter scheduler, APU MediaTek, dan GPU Adreno lama (kgsl), OMAP, Tegra, Tensor.
+`bridge.sh menu` me-load script OKM persis seperti `okm-menu` (deteksi hardware, database, semua utils, `main_menu`), lalu mengganti fungsi tampilan berikut dengan versi yang mengirim prompt ke server lewat pipa:
 
-## Catatan teknis
+| Di terminal | Di WebUI |
+|---|---|
+| `fzf` / `fzy` | daftar tombol (opsi, urutan, dan teks prompt sama) |
+| `menu_value_tune` (↑ ↓) | kolom angka, batas min/max/step sama |
+| `header`, `clear`, `tput`, throbber | header kartu di atas |
+| tuner warna layar (← → ↑ ↓) | slider, rentang sama |
+| `open_link` (Donate, Telegram) | link di pesan |
 
-Beberapa fungsi `-exec` OKM v1.2.3 punya bug kalau dipanggil di luar menu (contoh: governor per cluster menulis ke path kosong, argumen `cpu_core_ctrl -exec` tertukar, `mtk_ged_boost` menyimpan nilai kosong). Untuk itu, WebUI menulis CPU governor/frekuensi/core online langsung lewat `apply` milik OKM dan menyimpan perintahnya dalam bentuk `apply "nilai" /path`, yang tetap dijalankan dengan benar oleh *Apply previous settings* OKM.
+`server.py` menjaga satu sesi OKM tetap hidup dan meneruskan jawaban dari browser. Tombol ← membuka ulang sesi lalu memutar ulang navigasi sampai langkah sebelumnya, tanpa menjalankan ulang aksi.
+
+### Bug OKM yang ditambal
+
+Beberapa fungsi OKM v1.2.3 menyimpan perintah yang salah ke database, sehingga *Apply previous settings* tidak mengembalikan pengaturan dengan benar. WebUI mengoreksi kode fungsi itu di memori saja (file OKM tidak diubah, dan menunya tetap sama):
+
+- Governor / frekuensi per cluster: mode `-exec` lupa memilih cluster, sehingga menulis ke path kosong.
+- CPU Core control: argumen `-exec` tertukar, sehingga menulis nomor core ke file yang salah.
+- GED boost & GED game mode: salah ketik variabel, sehingga perintah tersimpan kosong.
+- Devfreq custom: nama komponen tidak ikut disimpan.
+- APU Mediatek: menyimpan variabel yang salah.
+- Display color calibration: KCAL Snapdragon tidak pernah terbuka karena salah tulis `[ -f ... ]`.
 
 ## Hapus
 
@@ -99,7 +119,7 @@ Database dan pengaturan OKM tidak disentuh.
 
 ## Kredit
 
-- **[Origami Kernel Manager](https://github.com/Rem01Gaming/origami_kernel_manager)** oleh [Rem01Gaming](https://github.com/Rem01Gaming). Semua logika tuning kernel, deteksi hardware, dan database berasal dari OKM; WebUI ini hanya lapisan antarmuka di atasnya. Kalau OKM berguna buatmu, dukung developernya lewat [Saweria](https://saweria.co/Rem01Gaming) atau [Buy Me a Coffee](https://www.buymeacoffee.com/Rem01Gaming).
+- **[Origami Kernel Manager](https://github.com/Rem01Gaming/origami_kernel_manager)** oleh [Rem01Gaming](https://github.com/Rem01Gaming). Semua menu, logika tuning kernel, deteksi hardware, dan database berasal dari OKM; WebUI ini hanya lapisan antarmuka di atasnya. Kalau OKM berguna buatmu, dukung developernya lewat [Saweria](https://saweria.co/Rem01Gaming) atau [Buy Me a Coffee](https://www.buymeacoffee.com/Rem01Gaming).
 - WebUI dibuat oleh [papertop221](https://github.com/papertop221) dengan bantuan [Claude](https://claude.ai) (Anthropic).
 - Proyek ini tidak berafiliasi resmi dengan Rem01Gaming.
 

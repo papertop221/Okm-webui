@@ -1,8 +1,10 @@
 #!/data/data/com.termux/files/usr/bin/python3
-"""OKM WebUI — server web sederhana untuk Origami Kernel Manager (Termux + root).
+"""OKM WebUI — server web untuk Origami Kernel Manager (Termux + root).
 
-Hanya pakai standard library Python. Semua penulisan ke kernel lewat bridge.sh,
-yang memanggil fungsi & database milik OKM sendiri.
+Menu yang tampil di browser adalah menu OKM yang asli: bridge.sh menjalankan
+main_menu milik OKM dan hanya mengganti lapisan fzf/fzy/tuner terminal. Server ini
+menjaga satu sesi menu tetap hidup dan meneruskan prompt/jawaban ke browser.
+Hanya memakai standard library Python.
 """
 
 import argparse
@@ -10,9 +12,11 @@ import glob
 import hmac
 import json
 import os
+import queue
 import re
 import secrets
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -20,19 +24,14 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
-VERSION = "1.0.0"
+VERSION = "2.0.0"
 HERE = os.path.dirname(os.path.abspath(__file__))
 BASH = shutil.which("bash") or os.path.join(os.environ.get("PREFIX", "/usr"), "bin", "bash")
 BRIDGE = os.path.join(HERE, "bridge.sh")
 INDEX = os.path.join(HERE, "index.html")
-
 CPU = "/sys/devices/system/cpu"
-CPUFREQ = CPU + "/cpufreq"
-GED = "/sys/module/ged/parameters"
 
-WRITE_LOCK = threading.Lock()
-DET = {}  # hasil deteksi OKM (init_run.sh)
-DBINFO = {}  # status database OKM
+DET = {}
 VERBOSE = False
 
 
@@ -54,16 +53,11 @@ def first_int(text):
     return v[0] if v else None
 
 
-def words(text):
-    return (text or "").replace("[", " ").replace("]", " ").split()
-
-
 def nat_key(s):
     return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", s)]
 
 
 def to_mhz(v):
-    """Frekuensi mentah (Hz/KHz/MHz) -> MHz, pakai heuristik besaran angka."""
     if v is None:
         return None
     if v >= 10_000_000:
@@ -83,14 +77,9 @@ class BadRequest(Exception):
 
 def bridge(*args, timeout=60):
     try:
-        p = subprocess.run(
-            [BASH, BRIDGE, *map(str, args)],
-            capture_output=True, text=True, timeout=timeout,
-        )
+        p = subprocess.run([BASH, BRIDGE, *map(str, args)], capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         raise BridgeError("bridge timeout")
-    if VERBOSE:
-        print("[bridge]", args, "->", p.returncode, p.stderr.strip()[:200], file=sys.stderr)
     if p.returncode != 0:
         raise BridgeError((p.stderr or p.stdout).strip()[-600:] or "exit %d" % p.returncode)
     return p.stdout
@@ -108,284 +97,13 @@ def parse_kv(out):
 def detect():
     DET.clear()
     DET.update(parse_kv(bridge("detect", timeout=180)))
-    DBINFO.update({k: DET[k] for k in ("db_path", "risk", "execstoredcmd", "execstoredcmd_risky", "boot_flag", "selinux") if k in DET})
-
-
-def refresh_dbinfo():
-    DBINFO.update(parse_kv(bridge("dbinfo")))
 
 
 def risk_ok():
-    return DBINFO.get("risk") == "1"
+    return parse_kv(bridge("dbinfo")).get("risk") == "1"
 
 
-# ---------------------------------------------------------------- CPU
-def policies():
-    multi = DET.get("is_big_little") == "1"
-    cmap = {}
-    for i, name in enumerate(("little", "big", "prime")):
-        for c in ints(DET.get("cluster%d" % i)):
-            cmap[c] = (name, i)
-    paths = sorted(glob.glob(CPUFREQ + "/policy[0-9]*"), key=nat_key)
-    out = []
-    for p in paths:
-        pid = int(re.search(r"(\d+)$", p).group(1))
-        cpus = ints(rd(p + "/related_cpus") or rd(p + "/affected_cpus")) or [pid]
-        name, idx = cmap.get(cpus[0], (None, None))
-        freqs = sorted(set(ints(rd(p + "/scaling_available_frequencies"))))
-        if not freqs:
-            tis = rd(p + "/stats/time_in_state") or ""
-            freqs = sorted({int(l.split()[0]) for l in tis.splitlines() if l.split() and l.split()[0].isdigit()})
-        out.append({
-            "id": pid, "path": p, "cpus": cpus, "name": name, "idx": idx,
-            "single": len(paths) == 1, "multi": multi,
-            "governor": rd(p + "/scaling_governor"),
-            "governors": words(rd(p + "/scaling_available_governors")),
-            "min": first_int(rd(p + "/scaling_min_freq")),
-            "max": first_int(rd(p + "/scaling_max_freq")),
-            "hw_min": first_int(rd(p + "/cpuinfo_min_freq")),
-            "hw_max": first_int(rd(p + "/cpuinfo_max_freq")),
-            "freqs": freqs,
-        })
-    return out
-
-
-def cpu_key(pol, what):
-    if pol["single"]:
-        return "cpu.%s" % what
-    if pol["multi"] and pol["name"]:
-        return "cpu.%s.%s" % (pol["name"], what)
-    return "cpu.policy%d.%s" % (pol["id"], what)
-
-
-def cpu_freq_target(pol, which, freq):
-    """Ikuti logika OKM cpu_set_freq: node MTK / PPM / cpufreq biasa."""
-    if DET.get("soc") == "Mediatek":
-        if pol["multi"] and pol["name"] and os.path.isdir(CPUFREQ + "/mtk"):
-            return str(freq), "%s/mtk/%scluster_%s_freq" % (CPUFREQ, pol["name"][0], which)
-        if os.path.isdir("/proc/ppm"):
-            idx = 0 if pol["single"] else pol["idx"]
-            if idx is not None:
-                return "%d %d" % (idx, freq), "/proc/ppm/policy/hard_userlimit_%s_cpu_freq" % which
-    return str(freq), "%s/scaling_%s_freq" % (pol["path"], which)
-
-
-def cores():
-    res = []
-    for d in sorted(glob.glob(CPU + "/cpu[0-9]*"), key=nat_key):
-        n = int(re.search(r"cpu(\d+)$", d).group(1))
-        on = rd(d + "/online")
-        res.append({"cpu": n, "online": on != "0", "toggle": n != 0 and os.path.exists(d + "/online")})
-    return res
-
-
-def mtk_cpu_extras():
-    """Status PPM MediaTek: batas frekuensi CPU via PPM butuh PPM + HARD_USER_LIMIT aktif."""
-    if DET.get("soc") != "Mediatek" or not os.path.exists("/proc/ppm/enabled") or os.path.isdir(CPUFREQ + "/mtk"):
-        return {}
-    status = rd("/proc/ppm/policy_status") or ""
-    hard = next((l for l in status.splitlines() if "HARD_USER_LIMIT" in l), "")
-    return {"ppm": "enabled" in (rd("/proc/ppm/enabled") or "").split(), "ppm_hard_limit": "enabled" in hard}
-
-
-# ---------------------------------------------------------------- GPU
-def gpu_state():
-    nid = DET.get("gpu_node_id", "")
-    g = {"name": DET.get("gpu") or "Unknown", "node": nid, "backend": None}
-    if nid == "0" and DET.get("gpu_devfreq_path"):
-        p = DET["gpu_devfreq_path"]
-        fr = sorted(set(ints(rd(p + "/available_frequencies"))))
-        g.update(backend="devfreq", governor=rd(p + "/governor"),
-                 governors=words(rd(p + "/available_governors")),
-                 opps=[{"v": f, "mhz": to_mhz(f)} for f in fr],
-                 min=first_int(rd(p + "/min_freq")), max=first_int(rd(p + "/max_freq")))
-    elif nid in ("1", "2"):
-        table = rd("/proc/gpufreq/gpufreq_opp_dump" if nid == "1" else "/proc/gpufreqv2/gpu_working_opp_table") or ""
-        opps = {}
-        for i, f in re.findall(r"\[\s*(\d+)\s*\]\s*freq\s*[:=]?\s*(\d+)", table):
-            opps.setdefault(int(f), int(i))
-        opp_list = sorted(({"v": i, "f": f, "mhz": to_mhz(f)} for f, i in opps.items()), key=lambda o: o["f"])
-        upper = first_int(rd(GED + "/gpu_cust_upbound_freq"))
-        lower = first_int(rd(GED + "/gpu_cust_boost_freq"))
-        g.update(backend="mtk_gpufreq" if nid == "1" else "mtk_gpufreqv2", opps=opp_list,
-                 max=opps.get(upper), min=opps.get(lower), max_raw=upper, min_raw=lower)
-        if nid == "2":
-            fix = rd("/proc/gpufreqv2/fix_target_opp_index") or ""
-            g["lock"] = {"raw": fix, "active": "fix" in fix.split()}
-        else:
-            fix = (rd("/proc/gpufreq/gpufreq_opp_freq") or "").splitlines()
-            g["lock"] = {"raw": fix[0] if fix else "", "active": bool(fix and "enabled" in fix[0])}
-    elif nid == "7":
-        b = "/sys/kernel/gpu"
-        fr = sorted(set(ints(rd(b + "/gpu_freq_table"))))
-        g.update(backend="sysgpu", governor=rd(b + "/gpu_governor"),
-                 governors=words(rd(b + "/gpu_available_governor")),
-                 opps=[{"v": f, "mhz": to_mhz(f)} for f in fr],
-                 min=first_int(rd(b + "/gpu_min_clock")), max=first_int(rd(b + "/gpu_max_clock")))
-    return g
-
-
-# ---------------------------------------------------------------- tunables (data-driven)
-def T(sec, tid, label, path, kind, func, desc="", lo=None, hi=None, opts=None, opts_file=None,
-      store=True, risky=False, warn=None):
-    return dict(sec=sec, id=tid, label=label, path=path, kind=kind, func=func, desc=desc, lo=lo, hi=hi,
-                opts=opts, opts_file=opts_file, store=store, risky=risky, warn=warn)
-
-
-ONOFF = [("Enable", "1", "On"), ("Disable", "0", "Off")]
-SV = "/proc/sys/vm/"
-NET = "/proc/sys/net/ipv4/"
-
-TUNABLES = [
-    # CPU — MediaTek
-    T("cpu", "cpu.mtk.sched_boost", "MediaTek sched boost", CPU + "/sched/sched_boost", "select", "mtk_sched_boost",
-      opts=[("Disabled", "0", "Disabled"), ("Foreground", "1", "Foreground"), ("Boost-all", "2", "Boost all")]),
-    T("cpu", "cpu.mtk.cci_mode", "MediaTek CCI mode", "/proc/cpufreq/cpufreq_cci_mode", "select", "mtk_cpufreq_cci_mode",
-      opts=[("Normal", "0", "Normal"), ("Performance", "1", "Performance")]),
-    T("cpu", "cpu.mtk.power_mode", "MediaTek CPU power mode", "/proc/cpufreq/cpufreq_power_mode", "select",
-      "mtk_cpufreq_power_mode", opts=[("Normal", "0", "Normal"), ("Low-power", "1", "Low power"),
-                                      ("Make", "2", "Make"), ("Performance", "3", "Performance")]),
-    # GPU — MediaTek GED
-    T("gpu", "gpu.ged.dvfs", "GPU DVFS", GED + "/gpu_dvfs_enable", "toggle", "mtk_ged_dvfs", "Matikan = frekuensi GPU tidak diskalakan otomatis."),
-    T("gpu", "gpu.ged.boost", "GED boost", GED + "/ged_boost_enable", "toggle", "mtk_ged_boost"),
-    T("gpu", "gpu.ged.extra_boost", "GED extra boost", GED + "/boost_extra", "toggle", "mtk_ged_extra_boost"),
-    T("gpu", "gpu.ged.gpu_boost", "GED GPU boost", GED + "/boost_gpu_enable", "toggle", "mtk_ged_gpu_boost"),
-    T("gpu", "gpu.ged.game_mode", "GED game mode", GED + "/gx_game_mode", "toggle", "mtk_ged_game_mode"),
-    # Memory
-    T("memory", "vm.swappiness", "Swappiness", SV + "swappiness", "number", "memory_swappiness",
-      "Seberapa agresif data RAM dipindah ke swap/zram.", 0, 200),
-    T("memory", "vm.vfs_cache_pressure", "VFS cache pressure", SV + "vfs_cache_pressure", "number",
-      "memory_vfs_cache_pressure", "Seberapa cepat cache metadata filesystem dibuang.", 8, 1024),
-    T("memory", "vm.dirty_ratio", "Dirty ratio (%)", SV + "dirty_ratio", "number", "memory_dirty_ratio",
-      "Batas maksimum RAM berisi data 'kotor' sebelum proses dipaksa menulis.", 0, 100),
-    T("memory", "vm.dirty_background_ratio", "Dirty background ratio (%)", SV + "dirty_background_ratio", "number",
-      "memory_dirty_background_ratio", "Ambang mulai flush data kotor di latar belakang.", 0, 100),
-    T("memory", "vm.dirty_writeback_centisecs", "Dirty writeback (cs)", SV + "dirty_writeback_centisecs", "number",
-      "memory_dirty_writeback_centisecs", "Interval pengecekan flush, dalam centi-detik.", 10, 10000),
-    T("memory", "vm.dirty_expire_centisecs", "Dirty expire (cs)", SV + "dirty_expire_centisecs", "number",
-      "memory_dirty_expire_centisecs", "Umur maksimum data kotor sebelum ditulis.", 10, 10000),
-    T("memory", "vm.min_free_kbytes", "Min free kbytes", SV + "min_free_kbytes", "number", "memory_min_free_kbytes",
-      "RAM bebas minimum yang selalu dicadangkan kernel.", 128, 22520),
-    T("memory", "vm.extra_free_kbytes", "Extra free kbytes", SV + "extra_free_kbytes", "number",
-      "memory_extra_free_kbytes", "Cadangan RAM ekstra untuk tugas kritis.", 128, 100520),
-    T("memory", "vm.overcommit_ratio", "Overcommit ratio (%)", SV + "overcommit_ratio", "number",
-      "memory_overcommit_ratio", "", 0, 100),
-    T("memory", "vm.oom_kill_allocating_task", "OOM: bunuh task peminta", SV + "oom_kill_allocating_task", "toggle",
-      "oom_kill_alloc", opts=[("Yes", "1", "On"), ("No", "0", "Off")]),
-    T("memory", "simple_lmk.minfree", "Simple LMK minfree", "/sys/module/simple_lmk/parameters/slmk_minfree",
-      "number", "slmk_minfree", "", 8, 512),
-    T("memory", "simple_lmk.timeout", "Simple LMK timeout", "/sys/module/simple_lmk/parameters/slmk_timeout",
-      "number", "slmk_timeout", "", 50, 1000),
-    # Network
-    T("net", "net.ipv4.tcp_congestion_control", "TCP congestion", NET + "tcp_congestion_control", "select",
-      "tcp_congestion_change", opts_file=NET + "tcp_available_congestion_control"),
-    T("net", "net.ipv4.tcp_ecn", "TCP ECN", NET + "tcp_ecn", "select", "tcp_ecn",
-      opts=[("0", "0", "0 (off)"), ("1", "1", "1 (on)"), ("2", "2", "2 (bila diminta)")]),
-    T("net", "net.ipv4.tcp_fastopen", "TCP Fast Open", NET + "tcp_fastopen", "select", "tcp_fastopen",
-      opts=[("0", "0", "0 (off)"), ("1", "1", "1 (client)"), ("2", "2", "2 (server)"), ("3", "3", "3 (keduanya)")]),
-    T("net", "net.ipv4.tcp_timestamps", "TCP timestamps", NET + "tcp_timestamps", "select", "tcp_timestamps",
-      opts=[("0", "0", "0 (off)"), ("1", "1", "1 (on)"), ("2", "2", "2 (tanpa offset)")]),
-    T("net", "net.ipv4.tcp_sack", "TCP SACK", NET + "tcp_sack", "toggle", "tcp_sack"),
-    T("net", "net.ipv4.tcp_syncookies", "SYN cookies", NET + "tcp_syncookies", "toggle", "tcp_syncookies"),
-    T("net", "net.ipv4.tcp_tw_reuse", "TIME-WAIT reuse", NET + "tcp_tw_reuse", "select", "tcp_reuse_socket",
-      opts=[("Disable", "0", "Off"), ("Enable", "1", "On"), ("enable-for-loopback-traffic-only", "2", "Loopback saja")]),
-    T("net", "net.ipv4.tcp_keepalive_time", "TCP keepalive (detik)", NET + "tcp_keepalive_time", "number",
-      "tcp_keepalive_time", "", 128, 32400),
-    T("net", "net.ipv4.tcp_max_syn_backlog", "Max SYN backlog", NET + "tcp_max_syn_backlog", "number",
-      "tcp_max_syn_backlog", "", 128, 32400),
-    T("net", "net.core.bpf_jit_harden", "BPF JIT harden", "/proc/sys/net/core/bpf_jit_harden", "select",
-      "bpf_jit_harden", opts=[("Disable", "0", "Off"), ("enable-for-unprivileged-users", "1", "Unprivileged"),
-                              ("enable-for-all-users", "2", "Semua user")]),
-    # Misc
-    T("misc", "selinux.mode", "SELinux", "/sys/fs/selinux/enforce", "select", "selinux_switch",
-      opts=[("enforcing", "1", "Enforcing"), ("permissive", "0", "Permissive")],
-      warn="Permissive menurunkan keamanan, dan di kernel yang tidak mendukung bisa bikin sistem crash."),
-    T("misc", "thermal.governor", "Thermal governor (semua zona)", "/sys/class/thermal/thermal_zone0/policy", "select",
-      "thermal_gov_set", opts_file="/sys/class/thermal/thermal_zone0/available_policies"),
-    T("misc", "dt2w.switch", "Double tap to wake", "@dt2w_path", "toggle", "dt2w_switch"),
-]
-TUN_BY_ID = {t["id"]: t for t in TUNABLES}
-
-
-def tpath(t):
-    p = t["path"]
-    return DET.get(p[1:]) if p.startswith("@") else p
-
-
-def norm(raw):
-    w = (raw or "").split()
-    if not w:
-        return ""
-    tok = w[0]
-    return {"Y": "1", "y": "1", "N": "0", "n": "0"}.get(tok, tok)
-
-
-def topts(t):
-    if t["opts_file"]:
-        return [(w, w, w) for w in words(rd(t["opts_file"]))]
-    return t["opts"] or (ONOFF if t["kind"] == "toggle" else [])
-
-
-def tunable_state(t):
-    p = tpath(t)
-    if not p or not os.path.exists(p):
-        return None
-    raw = rd(p, "")
-    s = {k: t[k] for k in ("sec", "id", "label", "kind", "desc", "warn")}
-    s["raw"] = raw[:200]
-    if t["kind"] == "number":
-        v = first_int(raw)
-        s.update(value=v, lo=t["lo"], hi=max(t["hi"], v or 0))
-    else:
-        opts = topts(t)
-        n = norm(raw)
-        cur = next((a for a, m, _ in opts if m == n), None)
-        if cur is None and t["opts_file"]:
-            cur = next((w for w in words(raw) if w in [o[0] for o in opts]), None)
-        s.update(value=cur, opts=[{"v": a, "label": lbl} for a, _, lbl in opts])
-    return s
-
-
-def io_state():
-    res = []
-    allow = re.compile(r"^(mmcblk[01]|sd[a-z]|dm-0)$")
-    for b in sorted(os.listdir("/sys/block"), key=nat_key) if os.path.isdir("/sys/block") else []:
-        f = "/sys/block/%s/queue/scheduler" % b
-        if allow.match(b) and os.path.exists(f):
-            raw = rd(f, "")
-            cur = re.search(r"\[([^\]]+)\]", raw)
-            res.append({"block": b, "value": cur.group(1) if cur else raw, "opts": words(raw)})
-    return res
-
-
-def build_state():
-    refresh_dbinfo()
-    tun = [s for s in (tunable_state(t) for t in TUNABLES) if s]
-    pols = policies()
-    for p in pols:
-        p.pop("path", None)
-    return {
-        "webui": VERSION,
-        "device": {
-            "model": DET.get("model", ""), "manufacturer": DET.get("manufacturer", ""),
-            "android": DET.get("android", ""), "kernel": DET.get("kernel", ""), "chipset": DET.get("chipset", ""),
-            "soc": DET.get("soc", ""), "gpu": DET.get("gpu", ""), "arch": DET.get("arch", ""),
-            "selinux": DBINFO.get("selinux", ""), "okm": DET.get("okm_version", ""),
-        },
-        "okm": {
-            "db_path": DBINFO.get("db_path"), "risk": risk_ok(),
-            "execstoredcmd": DBINFO.get("execstoredcmd") == "1",
-            "risky": DBINFO.get("execstoredcmd_risky") == "1",
-            "boot_pending": risk_ok() and DBINFO.get("execstoredcmd") == "1" and DBINFO.get("boot_flag") != "1",
-        },
-        "cpu": {"policies": pols, "cores": cores(), "mtk": mtk_cpu_extras()},
-        "gpu": gpu_state(),
-        "tunables": tun,
-        "io": io_state(),
-    }
-
-
-# ---------------------------------------------------------------- live stats
+# ---------------------------------------------------------------- monitor
 _prev = {"stat": None}
 _stat_lock = threading.Lock()
 _thermal = []
@@ -398,16 +116,27 @@ def find_thermal():
             _thermal.append(z + "/temp")
 
 
-def cpu_temp():
-    vals = []
-    for f in _thermal:
-        v = first_int(rd(f))
-        if v is None:
-            continue
-        c = v / 1000 if abs(v) >= 1000 else v
-        if 0 < c < 150:
-            vals.append(c)
-    return round(max(vals), 1) if vals else None
+def cores():
+    res = []
+    for d in sorted(glob.glob(CPU + "/cpu[0-9]*"), key=nat_key):
+        n = int(re.search(r"cpu(\d+)$", d).group(1))
+        res.append({"cpu": n, "online": rd(d + "/online") != "0"})
+    return res
+
+
+def clusters():
+    groups = []
+    for p in sorted(glob.glob(CPU + "/cpufreq/policy[0-9]*"), key=nat_key):
+        cpus = ints(rd(p + "/related_cpus") or rd(p + "/affected_cpus"))
+        if cpus:
+            groups.append(cpus)
+    names = {}
+    for i, name in enumerate(("little", "big", "prime")):
+        for c in ints(DET.get("cluster%d" % i)):
+            names[c] = name
+    if len(groups) <= 1:
+        return [{"name": "", "cpus": [c["cpu"] for c in cores()]}]
+    return [{"name": names.get(g[0], "policy%d" % g[0]), "cpus": g} for g in groups]
 
 
 def read_stat():
@@ -416,14 +145,13 @@ def read_stat():
         if line.startswith("cpu"):
             parts = line.split()
             nums = [int(x) for x in parts[1:9]]
-            idle = nums[3] + nums[4]
-            res[parts[0]] = (sum(nums), idle)
+            res[parts[0]] = (sum(nums), nums[3] + nums[4])
     return res
 
 
 def gpu_live():
     nid = DET.get("gpu_node_id", "")
-    freq = load = None
+    freq = None
     if nid == "0" and DET.get("gpu_devfreq_path"):
         freq = first_int(rd(DET["gpu_devfreq_path"] + "/cur_freq"))
     elif nid in ("1", "2"):
@@ -433,6 +161,7 @@ def gpu_live():
         freq = first_int(rd("/sys/kernel/gpu/gpu_clock"))
     if freq is None:
         freq = first_int(rd("/sys/class/kgsl/kgsl-3d0/gpuclk"))
+    load = None
     for f in ("/sys/kernel/ged/hal/gpu_utilization", "/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage",
               "/sys/kernel/gpu/gpu_busy"):
         load = first_int(rd(f))
@@ -459,6 +188,13 @@ def stats():
         cs.append({"cpu": n, "online": c["online"],
                    "mhz": to_mhz(first_int(rd("%s/cpu%d/cpufreq/scaling_cur_freq" % (CPU, n)))) if c["online"] else None,
                    "usage": usage("cpu%d" % n) if c["online"] else None})
+    temps = []
+    for f in _thermal:
+        v = first_int(rd(f))
+        if v is not None:
+            c = v / 1000 if abs(v) >= 1000 else v
+            if 0 < c < 150:
+                temps.append(c)
     mem = {}
     for line in (rd("/proc/meminfo") or "").splitlines():
         k, _, v = line.partition(":")
@@ -469,7 +205,7 @@ def stats():
     up = rd("/proc/uptime")
     return {
         "uptime": int(float(up.split()[0])) if up else None,
-        "cpu": {"usage": usage("cpu"), "cores": cs, "temp": cpu_temp()},
+        "cpu": {"usage": usage("cpu"), "cores": cs, "temp": round(max(temps), 1) if temps else None},
         "mem": mem,
         "gpu": gpu_live(),
         "battery": {"capacity": first_int(rd(bat + "/capacity")), "status": rd(bat + "/status"),
@@ -477,152 +213,327 @@ def stats():
     }
 
 
-# ---------------------------------------------------------------- actions
-def _apply(sid, value, path):
-    """Tulis node lewat helper `apply` OKM; disimpan ke DB OKM bila sid != '-'."""
-    return bridge("apply", sid, value, path), sid != "-"
+def info():
+    return {
+        "webui": VERSION,
+        "device": {k: DET.get(k, "") for k in ("model", "manufacturer", "android", "kernel", "chipset", "soc",
+                                               "gpu", "arch", "okm_version")},
+        "clusters": clusters(),
+        "risk": risk_ok(),
+    }
 
 
-def _run(sid, risky, func, *args):
-    """Jalankan fungsi OKM mode -exec; disimpan ke DB OKM bila sid != '-'."""
-    return bridge("run", sid, risky, func, *args), sid != "-"
+# ---------------------------------------------------------------- OKM menu session
+ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b[()][A-Za-z0-9]|\x1b[=>78]")
+ART = re.compile(r"^[\s_/\\]+")
+# Fungsi OKM yang berupa loop menu (selain *_menu).
+MENU_LOOPS = {"cpu_core_ctrl", "mtk_ppm_policy", "mtk_gpu_power_limit", "qcom_cpubus"}
 
 
-def find_policy(pid):
-    for p in policies():
-        if p["id"] == pid:
-            return p
-    raise BadRequest("policy tidak ada")
+def clean_log(text):
+    text = ANSI.sub("", text).replace("\r", "\n")
+    lines = [l.rstrip() for l in text.split("\n")]
+    out = []
+    for l in lines:
+        if l or (out and out[-1]):
+            out.append(l)
+    return "\n".join(out).strip("\n")
 
 
-def need_int(v, name="nilai"):
-    try:
-        return int(str(v).strip())
-    except (TypeError, ValueError):
-        raise BadRequest("%s harus angka" % name)
+def split_header(log):
+    """Beberapa menu OKM (mis. devfreq_menu) menggambar header sendiri dengan echo.
+    Ambil judul & info-nya dari log supaya tampil seperti header biasa."""
+    if "Origami Kernel Manager" not in log or "//////////////" not in log:
+        return None, None, log
+    title, info_lines, rest, state = None, [], [], 0
+    for line in log.split("\n"):
+        s = line.strip()
+        if state == 0 and s.startswith("Origami Kernel Manager"):
+            state = 1
+            continue
+        if state == 1:
+            if s and set(s) <= {"─"}:
+                state = 2
+                continue
+            m = ART.sub("", line).strip()
+            if m.startswith("[") and m != "//////////////":
+                info_lines.append(m)
+            continue
+        if state == 2 and s.startswith("[") and title is None:
+            title = re.sub(r"^\[[^\]]*\]\s*", "", s)
+            state = 3
+            continue
+        rest.append(line)
+    return title, info_lines, "\n".join(rest).strip("\n")
 
 
-def do_set(body):
-    sid = body.get("id")
-    val = body.get("value")
-    if sid == "cpu.gov":
-        pol = find_policy(need_int(body.get("policy"), "policy"))
-        if val not in pol["governors"]:
-            raise BadRequest("governor tidak tersedia")
-        return _apply(cpu_key(pol, "governor"), val, pol["path"] + "/scaling_governor")
-    if sid == "cpu.freq":
-        pol = find_policy(need_int(body.get("policy"), "policy"))
-        which = body.get("which")
-        if which not in ("max", "min"):
-            raise BadRequest("which harus max/min")
-        f = need_int(val)
-        if pol["freqs"] and f not in pol["freqs"]:
-            raise BadRequest("frekuensi tidak tersedia")
-        if not pol["freqs"] and not (pol["hw_min"] or 0) <= f <= (pol["hw_max"] or f):
-            raise BadRequest("frekuensi di luar batas hardware")
-        v, path = cpu_freq_target(pol, which, f)
-        return _apply(cpu_key(pol, which + "_freq"), v, path)
-    if sid == "cpu.online":
-        n = need_int(body.get("cpu"), "cpu")
-        if n == 0:
-            raise BadRequest("cpu0 tidak boleh dimatikan")
-        on = "1" if str(val) in ("1", "true", "True") else "0"
-        path = "%s/cpu%d/online" % (CPU, n)
-        if not os.path.exists(path):
-            raise BadRequest("cpu tidak bisa di-hotplug")
-        if on == "0" and sum(1 for c in cores() if c["online"]) <= 1:
-            raise BadRequest("minimal satu core harus hidup")
-        return _apply("cpu.core_ctl.cpu%d" % n, on, path)
-    if sid in ("gpu.gov", "gpu.freq", "gpu.lock"):
-        return set_gpu(sid, body)
-    if sid == "io.sched":
-        blk = body.get("block")
-        io = next((b for b in io_state() if b["block"] == blk), None)
-        if not io or val not in io["opts"]:
-            raise BadRequest("block/scheduler tidak valid")
-        return _run("io.scheduler.%s" % blk, "FALSE", "io_sched_set", blk, val)
-    if sid == "vm.drop_caches":
-        if str(val) not in ("1", "2", "3"):
-            raise BadRequest("mode 1/2/3")
-        return _run("-", "FALSE", "memory_drop_cache", str(val))
-    t = TUN_BY_ID.get(sid)
-    if not t:
-        raise BadRequest("pengaturan tidak dikenal")
-    st = tunable_state(t)
-    if not st:
-        raise BadRequest("node tidak tersedia di perangkat ini")
-    if t["kind"] == "number":
-        n = need_int(val)
-        if not st["lo"] <= n <= st["hi"]:
-            raise BadRequest("nilai harus %d–%d" % (st["lo"], st["hi"]))
-        arg = str(n)
-    else:
-        if val not in [o["v"] for o in st["opts"]]:
-            raise BadRequest("pilihan tidak valid")
-        arg = val
-    return _run(t["id"] if t["store"] else "-", "TRUE" if t["risky"] else "FALSE", t["func"], arg)
+class MenuSession:
+    def __init__(self):
+        self.lock = threading.RLock()
+        self.proc = None
+        self.q = None
+        self.out = None  # list[str], chunk stdout sejak prompt terakhir
+        self.out_lock = threading.Lock()
+        self.prompt = None
+        self.prev = None  # prompt sebelumnya + jawaban
+        self.sites = {}  # site -> recipe (jawaban dari menu utama ke prompt ini)
+        self.seq = 0
+        self.state = "idle"  # idle | busy | prompt | exited
+        self.pending = None  # (prompt, jawaban) yang sedang diproses saat busy
+        self.last_menu = None
+        self.exit_log = ""
+
+    # -- process
+    def _kill(self):
+        """Matikan sesi lama sekaligus (shell OKM + semua subshell-nya) sebelum pipanya ditutup,
+        supaya OKM tidak sempat menerima jawaban kosong."""
+        if self.proc:
+            try:
+                os.killpg(self.proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+            try:
+                self.proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                pass
+            try:
+                self.aw.close()
+            except (OSError, AttributeError):
+                pass
+        self.proc = None
+
+    def _start(self):
+        self._kill()
+        pr, pw = os.pipe()
+        ar, aw = os.pipe()
+        env = dict(os.environ, OKM_WEBUI_PFD=str(pw), OKM_WEBUI_AFD=str(ar))
+        self.proc = subprocess.Popen([BASH, BRIDGE, "menu"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                     stderr=subprocess.STDOUT, pass_fds=(pw, ar), env=env, start_new_session=True)
+        os.close(pw)
+        os.close(ar)
+        self.aw = os.fdopen(aw, "w", buffering=1)
+        q, out = queue.Queue(), []
+        self.q, self.out = q, out
+        self.prompt, self.prev, self.state, self.pending = None, None, "busy", None
+        threading.Thread(target=self._read_prompts, args=(pr, q), daemon=True).start()
+        threading.Thread(target=self._read_stdout, args=(self.proc.stdout, out), daemon=True).start()
+
+    @staticmethod
+    def _read_prompts(fd, q):
+        block = None
+        with os.fdopen(fd, "r", errors="replace") as f:
+            for line in f:
+                line = line.rstrip("\n")
+                if line == "@@PROMPT":
+                    block = {"info": [], "opt": [], "field": []}
+                elif line == "@@END" and block is not None:
+                    q.put(block)
+                    block = None
+                elif block is not None and "=" in line:
+                    k, v = line.split("=", 1)
+                    if k in ("info", "opt", "field"):
+                        block[k].append(v)
+                    else:
+                        block[k] = v
+        q.put(None)
+
+    def _read_stdout(self, pipe, out):
+        while True:
+            chunk = pipe.read1(4096)
+            if not chunk:
+                break
+            with self.out_lock:
+                out.append(chunk.decode(errors="replace"))
+
+    def _take_log(self):
+        time.sleep(0.05)
+        with self.out_lock:
+            text = "".join(self.out)
+            self.out.clear()
+        return clean_log(text)
+
+    def _peek_log(self):
+        with self.out_lock:
+            return clean_log("".join(self.out))
+
+    # -- prompts
+    def _accept(self, blk, answered):
+        """blk: blok prompt baru; answered: (prompt, jawaban) sebelumnya atau None."""
+        log = self._take_log()
+        stack = tuple(blk.get("stack", "").split())
+        site = (stack, blk.get("type"), blk.get("style", ""), blk.get("prompt", ""))
+        recipe = []
+        if answered:
+            q, ans = answered
+            qs = tuple(q["stack"])
+            if site == q["site"]:
+                recipe = q["recipe"]  # loop menu kembali ke prompt yang sama
+            elif len(stack) >= len(qs) and stack[:len(qs)] == qs:
+                recipe = q["recipe"] + [ans]  # masuk lebih dalam / langkah berikutnya
+            else:
+                recipe = self.sites.get(site, [])  # kembali ke menu induk
+        self.sites[site] = recipe
+
+        title, info_lines, log = split_header(log)
+        raw_title = blk.get("title", "")
+        menu = bool(stack) and (stack[-1].endswith("_menu") or stack[-1] in MENU_LOOPS)
+        last = self.last_menu
+        if title is None and not menu and last and last["raw_title"] == raw_title and \
+                stack[:len(last["stack"])] == tuple(last["stack"]):
+            # header tidak digambar ulang -> layar OKM masih menampilkan header menu induk
+            title, info_lines = last["title"], last["info"]
+        self.seq += 1
+        p = {
+            "id": self.seq,
+            "type": blk.get("type", "select"),
+            "style": blk.get("style", ""),
+            "prompt": blk.get("prompt", ""),
+            "title": title or blk.get("title", ""),
+            "info": info_lines if info_lines is not None else blk["info"],
+            "stack": list(stack),
+            "menu": menu,
+            "raw_title": raw_title,
+            "recipe": recipe,
+            "site": site,
+            "log": log,
+        }
+        if p["type"] == "select":
+            p["options"] = blk["opt"]
+        elif p["type"] == "value":
+            for k in ("max", "min", "step"):
+                p[k] = first_int(blk.get(k))
+            p["current"] = blk.get("current", "")
+            p["desc"] = blk.get("desc", "")
+            p["path"] = blk.get("path", "")
+        elif p["type"] == "fields":
+            fs = []
+            for f in blk["field"]:
+                parts = f.split("|")
+                if len(parts) == 4:
+                    fs.append({"label": parts[0], "value": first_int(parts[1]), "min": int(parts[2]), "max": int(parts[3])})
+            p["fields"] = fs
+        if menu:
+            self.last_menu = p
+        self.prompt, self.state = p, "prompt"
+        return p
+
+    def _wait(self, answered, timeout):
+        try:
+            blk = self.q.get(timeout=timeout)
+        except queue.Empty:
+            self.state = "busy"
+            self.pending = answered
+            return
+        if blk is None:
+            self.state = "exited"
+            self.prompt = None
+            self.exit_log = self._take_log()
+            return
+        self._accept(blk, answered)
+
+    def _send(self, text):
+        self.aw.write(text + "\n")
+        self.aw.flush()
+
+    def _replay(self, recipe):
+        """Mulai sesi baru lalu jalankan ulang jawaban navigasi sampai prompt tujuan."""
+        self._start()
+        self.pending = None
+        self._wait(None, 120)
+        for ans in recipe:
+            p = self.prompt
+            if self.state != "prompt" or p["type"] != "select" or ans not in p["options"]:
+                break
+            self._send(ans)
+            self._wait((p, ans), 60)
+        if self.prompt:
+            self.prompt["log"] = ""
+
+    # -- public
+    def view(self, wait=0.0):
+        with self.lock:
+            if self.proc is None:
+                self._replay([])
+            elif self.state == "busy":
+                self._wait(self.pending, wait)
+            return self._payload()
+
+    def _payload(self):
+        res = {"ok": True, "state": self.state}
+        if self.state == "prompt":
+            p = {k: v for k, v in self.prompt.items() if k not in ("site", "raw_title")}
+            res["prompt"] = p
+        elif self.state == "busy":
+            res["log"] = self._peek_log()
+        elif self.state == "exited":
+            res["log"] = self.exit_log
+        return res
+
+    def answer(self, pid, value):
+        with self.lock:
+            if self.state != "prompt" or not self.prompt or self.prompt["id"] != pid:
+                raise Conflict()
+            p = self.prompt
+            text = self._validate(p, value)
+            self._send(text)
+            self.state = "busy"
+            self.pending = (p, text)
+            self._wait((p, text), 2.5)
+            return self._payload()
+
+    @staticmethod
+    def _validate(p, value):
+        value = "" if value is None else str(value)
+        if "\n" in value or "\r" in value:
+            raise BadRequest("jawaban tidak valid")
+        if value == "":
+            return ""
+        if p["type"] == "select":
+            if value not in p["options"] or not value.strip():
+                raise BadRequest("pilihan tidak ada di menu ini")
+            return value
+        if p["type"] == "value":
+            n = first_int(value)
+            if n is None or not re.fullmatch(r"-?\d+", value.strip()):
+                raise BadRequest("harus angka bulat")
+            if not (p["min"] <= n <= p["max"]) and value.strip() != p["current"]:
+                raise BadRequest("nilai harus %d sampai %d" % (p["min"], p["max"]))
+            return str(n)
+        if p["type"] == "fields":
+            vals = value.split()
+            if len(vals) != len(p["fields"]):
+                raise BadRequest("jumlah nilai tidak cocok")
+            for v, f in zip(vals, p["fields"]):
+                if not re.fullmatch(r"-?\d+", v) or not f["min"] <= int(v) <= f["max"]:
+                    raise BadRequest("%s harus %d sampai %d" % (f["label"], f["min"], f["max"]))
+            return " ".join(vals)
+        raise BadRequest("tipe prompt tidak dikenal")
+
+    def back(self, pid):
+        with self.lock:
+            if self.state != "prompt" or not self.prompt or self.prompt["id"] != pid:
+                raise Conflict()
+            p = self.prompt
+            if p["type"] == "select" and p["menu"]:
+                for o in p["options"]:
+                    if o.strip().lower().startswith("back to"):
+                        return self.answer(pid, o)
+            if not p["recipe"]:
+                return self._payload()
+            self._replay(p["recipe"][:-1])
+            return self._payload()
+
+    def home(self):
+        with self.lock:
+            self._replay([])
+            return self._payload()
 
 
-def set_gpu(sid, body):
-    g = gpu_state()
-    val = body.get("value")
-    be = g["backend"]
-    if not be:
-        raise BadRequest("backend GPU ini belum didukung WebUI — pakai `okm` di terminal")
-    if sid == "gpu.gov":
-        if be not in ("devfreq", "sysgpu") or val not in g.get("governors", []):
-            raise BadRequest("governor tidak tersedia")
-        if be == "devfreq":
-            return _run("gpu.devfreq.governor", "FALSE", "gpu_devfreq_set_gov", val)
-        return _apply("gpu.sysgpu.governor", val, "/sys/kernel/gpu/gpu_governor")
-    if sid == "gpu.freq":
-        which = body.get("which")
-        if which not in ("max", "min"):
-            raise BadRequest("which harus max/min")
-        v = need_int(val)
-        if v not in [o["v"] for o in g["opps"]]:
-            raise BadRequest("frekuensi tidak tersedia")
-        if be == "devfreq":
-            return _run("gpu.generic.%s_freq" % which, "FALSE", "gpu_devfreq_set_freq", str(v), which)
-        if be == "sysgpu":
-            return _apply("gpu.sysgpu.%s_freq" % which, str(v), "/sys/kernel/gpu/gpu_%s_clock" % which)
-        return _run("gpu.ged.%s_freq" % which, "FALSE", "ged_%s_freq" % which, str(v))
-    if sid == "gpu.lock":
-        v = need_int(val)
-        if be == "mtk_gpufreqv2":
-            if v != -1 and v not in [o["v"] for o in g["opps"]]:
-                raise BadRequest("OPP tidak valid")
-            return _apply("-", str(v), "/proc/gpufreqv2/fix_target_opp_index")
-        if be == "mtk_gpufreq":
-            if v != 0 and v not in [o["f"] for o in g["opps"]]:
-                raise BadRequest("frekuensi tidak valid")
-            return _apply("-", str(v), "/proc/gpufreq/gpufreq_opp_freq")
-        raise BadRequest("lock frekuensi hanya untuk MediaTek")
-    raise BadRequest("aksi GPU tidak dikenal")
+class Conflict(Exception):
+    pass
 
 
-def saved_list():
-    rows = []
-    for line in bridge("db", "list").splitlines():
-        parts = line.split("\t")
-        if len(parts) >= 3:
-            rows.append({"id": parts[0], "command": parts[1], "risky": parts[2] in ("1", "TRUE")})
-    return rows
-
-
-def do_saved(body):
-    a = body.get("action")
-    if a == "apply":
-        bridge("db", "apply", timeout=180)
-    elif a == "clear":
-        bridge("db", "clear")
-    elif a == "del":
-        bridge("db", "del", body.get("id", ""))
-    elif a == "set" and body.get("key") in ("execstoredcmd", "risky"):
-        bridge("db", "set", body["key"], "TRUE" if body.get("value") else "FALSE")
-    else:
-        raise BadRequest("aksi tidak dikenal")
-    refresh_dbinfo()
+SESSION = MenuSession()
 
 
 # ---------------------------------------------------------------- HTTP
@@ -634,7 +545,7 @@ class Handler(BaseHTTPRequestHandler):
         if VERBOSE:
             super().log_message(fmt, *args)
 
-    def _send(self, code, body, ctype="application/json; charset=utf-8"):
+    def _send(self, code, body, ctype="application/json; charset=utf-8", extra=None):
         data = body if isinstance(body, bytes) else json.dumps(body).encode()
         self.send_response(code)
         self.send_header("Content-Type", ctype)
@@ -643,12 +554,13 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Frame-Options", "DENY")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
         self.end_headers()
         self.wfile.write(data)
 
     def _authed(self):
-        got = self.headers.get("X-OKM-Token", "")
-        return hmac.compare_digest(got.encode(), self.token.encode())
+        return hmac.compare_digest(self.headers.get("X-OKM-Token", "").encode(), self.token.encode())
 
     def _body(self):
         n = int(self.headers.get("Content-Length") or 0)
@@ -664,59 +576,47 @@ class Handler(BaseHTTPRequestHandler):
         if method == "GET" and path in ("/", "/index.html"):
             with open(INDEX, "rb") as f:
                 html = f.read()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(html)))
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Referrer-Policy", "no-referrer")
-            self.send_header("X-Frame-Options", "DENY")
-            self.send_header("Content-Security-Policy",
-                             "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
-                             "img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'")
-            self.end_headers()
-            self.wfile.write(html)
-            return
+            return self._send(200, html, "text/html; charset=utf-8", {
+                "Content-Security-Policy": "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+                                           "img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'"})
         if not path.startswith("/api/"):
             return self._send(404, {"ok": False, "error": "not found"})
         if not self._authed():
             return self._send(401, {"ok": False, "error": "token salah atau tidak ada"})
 
-        if method == "GET" and path == "/api/state":
-            return self._send(200, {"ok": True, "state": build_state()})
-        if method == "GET" and path == "/api/stats":
-            return self._send(200, {"ok": True, "stats": stats()})
-        if method == "GET" and path == "/api/saved":
-            refresh_dbinfo()
-            return self._send(200, {"ok": True, "items": saved_list()})
-        if method != "POST":
+        if method == "GET":
+            if path == "/api/info":
+                return self._send(200, {"ok": True, "info": info()})
+            if path == "/api/stats":
+                return self._send(200, {"ok": True, "stats": stats()})
+            if path == "/api/menu":
+                if not risk_ok():
+                    return self._send(403, {"ok": False, "error": "setujui disclaimer OKM dulu", "need_agree": True})
+                return self._send(200, SESSION.view(wait=1.0))
             return self._send(404, {"ok": False, "error": "not found"})
 
         body = self._body()
-        with WRITE_LOCK:
-            if path == "/api/agree":
-                if body.get("text", "").strip() != "I AGREE":
-                    raise BadRequest("ketik I AGREE")
-                bridge("agree")
-                refresh_dbinfo()
-                return self._send(200, {"ok": True})
-            if path == "/api/redetect":
-                detect()
-                return self._send(200, {"ok": True})
+        if path == "/api/agree":
+            if body.get("text", "").strip() != "I AGREE":
+                raise BadRequest("ketik I AGREE")
+            bridge("agree")
+            return self._send(200, {"ok": True})
+        if path == "/api/menu":
             if not risk_ok():
-                return self._send(403, {"ok": False, "error": "setujui disclaimer OKM dulu"})
-            if path == "/api/set":
-                out, stored = do_set(body)
-                stored = stored and DBINFO.get("execstoredcmd") == "1" and DBINFO.get("boot_flag") == "1"
-                return self._send(200, {"ok": True, "stored": stored, "readback": (out or "").strip()[:300]})
-            if path == "/api/saved":
-                do_saved(body)
-                return self._send(200, {"ok": True})
-            if path == "/api/boot":
-                if body.get("action") not in ("apply", "skip"):
-                    raise BadRequest("apply/skip")
-                bridge("boot", body["action"], timeout=180)
-                refresh_dbinfo()
-                return self._send(200, {"ok": True})
+                return self._send(403, {"ok": False, "error": "setujui disclaimer OKM dulu", "need_agree": True})
+            act = body.get("action")
+            try:
+                if act == "answer":
+                    return self._send(200, SESSION.answer(body.get("id"), body.get("value")))
+                if act == "back":
+                    return self._send(200, SESSION.back(body.get("id")))
+                if act == "home":
+                    return self._send(200, SESSION.home())
+            except Conflict:
+                payload = SESSION.view()
+                payload.update(ok=False, error="Menu sudah berubah, tampilan diperbarui.")
+                return self._send(409, payload)
+            raise BadRequest("aksi tidak dikenal")
         return self._send(404, {"ok": False, "error": "not found"})
 
     def _safe(self, method):
@@ -728,7 +628,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send(500, {"ok": False, "error": str(e)})
         except (BrokenPipeError, ConnectionResetError):
             pass
-        except Exception as e:  # jangan sampai server mati karena satu request
+        except Exception as e:  # satu request gagal tidak boleh mematikan server
             self._send(500, {"ok": False, "error": "%s: %s" % (type(e).__name__, e)})
 
     def do_GET(self):
@@ -772,7 +672,7 @@ def main():
     except BridgeError as e:
         sys.exit("[-] Deteksi gagal: %s" % e)
     find_thermal()
-    stats()  # sampel awal untuk hitung pemakaian CPU
+    stats()
 
     Handler.token = load_token(a.token_file)
     httpd = ThreadingHTTPServer((a.host, a.port), Handler)
@@ -792,6 +692,7 @@ def main():
     except KeyboardInterrupt:
         print("\n[*] Berhenti.")
     finally:
+        SESSION._kill()
         httpd.server_close()
 
 
