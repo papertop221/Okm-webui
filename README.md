@@ -107,6 +107,7 @@ Beberapa fungsi OKM v1.2.3 menyimpan perintah yang salah ke database, sehingga *
 - GED boost & GED game mode: salah ketik variabel, sehingga perintah tersimpan kosong.
 - Devfreq custom: nama komponen tidak ikut disimpan.
 - APU Mediatek: menyimpan variabel yang salah.
+- Scheduler settings: mode `-exec` menulis ke path relatif (bukan `/proc/sys/kernel/...`) dan menulis kata `Enable`/`Disable` untuk parameter on/off.
 - Display color calibration: KCAL Snapdragon tidak pernah terbuka karena salah tulis `[ -f ... ]`.
 
 ## Hapus

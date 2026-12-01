@@ -104,6 +104,17 @@ okm_fixes() {
 	okm_patch devfreq_set_freq 's/-exec \$freq \$max_min"/-exec $freq $max_min $devfreq_selected"/'
 	# APU MediaTek: menyimpan variabel yang salah.
 	okm_patch mtk_apu_set_freq 's/mtk_apu_set_freq -exec \$selected"/mtk_apu_set_freq -exec $opp_selected"/'
+	# Scheduler: -exec menulis ke path relatif (bukan /proc/sys/kernel/...) dan menulis
+	# "Enable"/"Disable" apa adanya untuk parameter on/off.
+	okm_sched_exec() {
+		local v=$2
+		case $v in
+		Enable) v=1 ;;
+		Disable) v=0 ;;
+		esac
+		apply "$v" "$sys_kernel/$1"
+	}
+	okm_patch sched_param_tune 's#apply "\$3" "\$2";#okm_sched_exec "$2" "$3";#'
 }
 
 # ------------------------------------------------------------------ detect / db
@@ -179,7 +190,7 @@ okm_emit() {
 	for l in "$@"; do out+="${l//$'\n'/ }"$'\n'; done
 	for l in "${header_info[@]}"; do out+="info=${l//$'\n'/ }"$'\n'; done
 	out+=$'@@END\n'
-	printf '%s' "$out" >&"$OKM_PFD" 2>/dev/null || okm_abort
+	printf '%s' "$out" 1>&"$OKM_PFD" 2>/dev/null || okm_abort
 }
 
 # Server/WebUI hilang: hentikan seluruh sesi. Jangan pernah meneruskan jawaban kosong
@@ -380,6 +391,9 @@ act_menu() {
 
 	main_menu
 }
+
+# Jangan biarkan path relatif (bug OKM) menulis file ke folder tempat okm-web dijalankan.
+cd / || exit 1
 
 cmd=$1
 shift
